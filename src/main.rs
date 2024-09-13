@@ -1,6 +1,4 @@
-use embedded_graphics::{
-    mono_font::MonoTextStyle, pixelcolor::Rgb888, prelude::*, primitives::Rectangle, text::Text,
-};
+use embedded_graphics::{mono_font::MonoTextStyle, pixelcolor::Rgb888, prelude::*, text::Text};
 
 struct ThatFuckingDisplayShape;
 
@@ -42,23 +40,30 @@ fn main() {
 
     log::info!("acquired ws2812 driver");
 
-    let text = MonoTextStyle::new(&embedded_graphics::mono_font::ascii::FONT_5X7, Rgb888::RED);
+    let text_style = MonoTextStyle::new(
+        &embedded_graphics::mono_font::ascii::FONT_5X7,
+        Rgb888::new(0x44, 0x07, 0x29),
+    );
+    let text1 = Text::new("beep~", Point::new(0, 6), text_style);
+    let text2 = Text::new("440729", Point::new(0, 14), text_style);
 
     let mut offset = 0;
 
     loop {
         ws2812.clear_with_black().unwrap();
-        Text::new("beep~", Point::new(0 + offset, 6), text)
-            .draw(&mut ws2812)
-            .unwrap();
-        Text::new("440729", Point::new(0 + offset, 14), text)
-            .draw(&mut ws2812)
-            .unwrap();
+
+        let mut target = ws2812.translated(Point::new(offset, 0));
+        text1.draw(&mut target).unwrap();
+        text2.draw(&mut target).unwrap();
+        let mut target = ws2812.translated(Point::new(40 + offset, 0));
+        text1.draw(&mut target).unwrap();
+        text2.draw(&mut target).unwrap();
+
         ws2812.flush().unwrap();
 
         offset -= 1;
-        if offset < -32 {
-            offset = 32;
+        if offset == -40 {
+            offset = 0;
         }
 
         std::thread::sleep(std::time::Duration::from_millis(100));
