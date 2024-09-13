@@ -1,5 +1,14 @@
-use embedded_graphics::{mono_font::MonoTextStyle, pixelcolor::Rgb888, prelude::*, text::Text};
+use embedded_graphics::{
+    image::Image, mono_font::MonoTextStyle, pixelcolor::Rgb888, prelude::*, text::Text,
+};
 
+#[allow(dead_code)]
+mod image {
+    include!(concat!(env!("OUT_DIR"), "/images.rs"));
+}
+
+type LedMatrix<'d> =
+    ws2812_esp32_rmt_driver::lib_embedded_graphics::Ws2812DrawTarget<'d, ThatFuckingDisplayShape>;
 struct ThatFuckingDisplayShape;
 
 impl ws2812_esp32_rmt_driver::lib_embedded_graphics::LedPixelShape for ThatFuckingDisplayShape {
@@ -32,14 +41,31 @@ fn main() {
     let peripherals = esp_idf_hal::peripherals::Peripherals::take().unwrap();
     let led_pin = peripherals.pins.gpio0;
     let rmt = peripherals.rmt.channel0;
-    let mut ws2812 = ws2812_esp32_rmt_driver::lib_embedded_graphics::Ws2812DrawTarget::<
-        ThatFuckingDisplayShape,
-    >::new(rmt, led_pin)
-    .unwrap();
+    let mut ws2812 = LedMatrix::new(rmt, led_pin).unwrap();
     ws2812.set_brightness(8);
 
     log::info!("acquired ws2812 driver");
 
+    // display_error(&mut ws2812).unwrap();
+    //scroll_text(&mut ws2812).unwrap();
+
+    ws2812.clear_with_black().unwrap();
+    Image::new(&crate::image::EYE_LEFT_ANGLE, Point::new(6, 3))
+        .draw(&mut ws2812)
+        .unwrap();
+    Image::new(&crate::image::BLUSH, Point::new(11, 3))
+        .draw(&mut ws2812)
+        .unwrap();
+    Image::new(&crate::image::EYE_RIGHT_ANGLE, Point::new(21, 3))
+        .draw(&mut ws2812)
+        .unwrap();
+    ws2812.flush().unwrap();
+    log::info!("done");
+}
+
+fn scroll_text(
+    ws2812: &mut LedMatrix,
+) -> Result<(), ws2812_esp32_rmt_driver::Ws2812Esp32RmtDriverError> {
     let text_style = MonoTextStyle::new(
         &embedded_graphics::mono_font::ascii::FONT_5X7,
         Rgb888::new(0x44, 0x07, 0x29),
@@ -50,16 +76,16 @@ fn main() {
     let mut offset = 0;
 
     loop {
-        ws2812.clear_with_black().unwrap();
+        ws2812.clear_with_black()?;
 
         let mut target = ws2812.translated(Point::new(offset, 0));
-        text1.draw(&mut target).unwrap();
-        text2.draw(&mut target).unwrap();
+        text1.draw(&mut target)?;
+        text2.draw(&mut target)?;
         let mut target = ws2812.translated(Point::new(40 + offset, 0));
-        text1.draw(&mut target).unwrap();
-        text2.draw(&mut target).unwrap();
+        text1.draw(&mut target)?;
+        text2.draw(&mut target)?;
 
-        ws2812.flush().unwrap();
+        ws2812.flush()?;
 
         offset -= 1;
         if offset == -40 {
@@ -68,4 +94,15 @@ fn main() {
 
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+}
+
+fn display_error(
+    ws2812: &mut LedMatrix,
+) -> Result<(), ws2812_esp32_rmt_driver::Ws2812Esp32RmtDriverError> {
+    ws2812.clear_with_black()?;
+    let text_style =
+        MonoTextStyle::new(&embedded_graphics::mono_font::ascii::FONT_6X13, Rgb888::RED);
+    Text::new("ERROR", Point::new(2, 11), text_style).draw(ws2812)?;
+    ws2812.flush()?;
+    Ok(())
 }
