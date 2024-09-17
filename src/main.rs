@@ -46,20 +46,10 @@ fn main() {
 
     log::info!("acquired ws2812 driver");
 
-    // display_error(&mut ws2812).unwrap();
+    //display_error(&mut ws2812).unwrap();
     //scroll_text(&mut ws2812).unwrap();
+    display_expr(&mut ws2812, Expression::AngleEyes).unwrap();
 
-    ws2812.clear_with_black().unwrap();
-    Image::new(&crate::image::EYE_LEFT_ANGLE, Point::new(6, 3))
-        .draw(&mut ws2812)
-        .unwrap();
-    Image::new(&crate::image::BLUSH, Point::new(11, 3))
-        .draw(&mut ws2812)
-        .unwrap();
-    Image::new(&crate::image::EYE_RIGHT_ANGLE, Point::new(21, 3))
-        .draw(&mut ws2812)
-        .unwrap();
-    ws2812.flush().unwrap();
     log::info!("done");
 }
 
@@ -104,5 +94,30 @@ fn display_error(
         MonoTextStyle::new(&embedded_graphics::mono_font::ascii::FONT_6X13, Rgb888::RED);
     Text::new("ERROR", Point::new(2, 11), text_style).draw(ws2812)?;
     ws2812.flush()?;
+    Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Expression {
+    Blush,
+    AngleEyes,
+}
+
+fn display_expr(
+    ws2812: &mut LedMatrix,
+    expression: Expression,
+) -> Result<(), ws2812_esp32_rmt_driver::Ws2812Esp32RmtDriverError> {
+    ws2812.clear_with_black()?;
+    match expression {
+        Expression::AngleEyes | Expression::Blush => {
+            Image::new(&crate::image::EYE_LEFT_ANGLE, Point::new(6, 3)).draw(ws2812)?;
+            Image::new(&crate::image::EYE_RIGHT_ANGLE, Point::new(21, 3)).draw(ws2812)?;
+        }
+    }
+    if expression == Expression::Blush {
+        Image::new(&crate::image::BLUSH, Point::new(11, 3)).draw(ws2812)?;
+    }
+    ws2812.flush()?;
+
     Ok(())
 }
