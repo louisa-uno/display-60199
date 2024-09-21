@@ -48,7 +48,12 @@ fn main() {
 
     //display_error(&mut ws2812).unwrap();
     //scroll_text(&mut ws2812).unwrap();
-    display_expr(&mut ws2812, Expression::AngleEyes).unwrap();
+    display_expr(&mut ws2812, Expression::EyesOpen).unwrap();
+
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(5000));
+        animate_wink(&mut ws2812).unwrap();
+    }
 
     log::info!("done");
 }
@@ -101,6 +106,18 @@ fn display_error(
 enum Expression {
     Blush,
     AngleEyes,
+    EyesOpen,
+    Wink,
+    Eepy,
+    W,
+}
+
+fn animate_wink(
+    ws2812: &mut LedMatrix,
+) -> Result<(), ws2812_esp32_rmt_driver::Ws2812Esp32RmtDriverError> {
+    display_expr(ws2812, Expression::Wink)?;
+    std::thread::sleep(std::time::Duration::from_millis(180));
+    display_expr(ws2812, Expression::EyesOpen)
 }
 
 fn display_expr(
@@ -112,6 +129,22 @@ fn display_expr(
         Expression::AngleEyes | Expression::Blush => {
             Image::new(&crate::image::EYE_LEFT_ANGLE, Point::new(6, 3)).draw(ws2812)?;
             Image::new(&crate::image::EYE_RIGHT_ANGLE, Point::new(21, 3)).draw(ws2812)?;
+        }
+        Expression::EyesOpen => {
+            Image::new(&crate::image::EYE_OPEN, Point::new(5, 3)).draw(ws2812)?;
+            Image::new(&crate::image::EYE_OPEN, Point::new(20, 3)).draw(ws2812)?;
+        }
+        Expression::Wink => {
+            Image::new(&crate::image::EYE_OPEN, Point::new(5, 3)).draw(ws2812)?;
+            Image::new(&crate::image::EYE_RIGHT_ANGLE, Point::new(21, 3)).draw(ws2812)?;
+        }
+        Expression::Eepy => {
+            Image::new(&crate::image::EYE_CLOSED, Point::new(5, 10)).draw(ws2812)?;
+            Image::new(&crate::image::EYE_CLOSED, Point::new(20, 10)).draw(ws2812)?;
+        }
+        Expression::W => {
+            Image::new(&crate::image::EYE_W, Point::new(5, 6)).draw(ws2812)?;
+            Image::new(&crate::image::EYE_W, Point::new(20, 6)).draw(ws2812)?;
         }
     }
     if expression == Expression::Blush {
