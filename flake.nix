@@ -44,7 +44,13 @@
         };
       in
         shell.overrideAttrs (old: {
-          buildInputs = old.buildInputs ++ [rust-toolchain];
+          buildInputs =
+            old.buildInputs
+            ++ [rust-toolchain]
+            ++ (with pkgs; [
+              solvespace
+              super-slicer-latest
+            ]);
         });
     });
 }

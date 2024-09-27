@@ -1,0 +1,2 @@
+# some of these look like text, but git shouldn't merge them or something
+/model/* binary
