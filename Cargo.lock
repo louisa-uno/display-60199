@@ -369,6 +369,7 @@ name = "display"
 version = "0.1.0"
 dependencies = [
  "embedded-graphics",
+ "embedded-hal 1.0.0",
  "embuild 0.32.0",
  "esp-idf-hal",
  "esp-idf-svc",
