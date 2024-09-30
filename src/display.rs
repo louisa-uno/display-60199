@@ -50,6 +50,10 @@ pub enum Expression {
     Eepy,
     W,
     Error,
+    Solver,
+    Angry,
+    Question,
+    Happy,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -205,8 +209,8 @@ fn display_anim(
 fn display_expr(driver: &mut LedMatrix, expr: Expression) -> Result<(), Ws2812Esp32RmtDriverError> {
     match expr {
         Expression::AngleEyes | Expression::Blush => {
-            Image::new(&crate::image::EYE_LEFT_ANGLE, Point::new(6, 3)).draw(driver)?;
-            Image::new(&crate::image::EYE_RIGHT_ANGLE, Point::new(21, 3)).draw(driver)?;
+            Image::new(&crate::image::EYE_ANGLE_LEFT, Point::new(6, 3)).draw(driver)?;
+            Image::new(&crate::image::EYE_ANGLE_RIGHT, Point::new(21, 3)).draw(driver)?;
         }
         Expression::EyesOpen => {
             Image::new(&crate::image::EYE_OPEN, Point::new(5, 3)).draw(driver)?;
@@ -214,7 +218,7 @@ fn display_expr(driver: &mut LedMatrix, expr: Expression) -> Result<(), Ws2812Es
         }
         Expression::Wink => {
             Image::new(&crate::image::EYE_OPEN, Point::new(5, 3)).draw(driver)?;
-            Image::new(&crate::image::EYE_RIGHT_ANGLE, Point::new(21, 3)).draw(driver)?;
+            Image::new(&crate::image::EYE_ANGLE_RIGHT, Point::new(21, 3)).draw(driver)?;
         }
         Expression::Eepy => {
             Image::new(&crate::image::EYE_CLOSED, Point::new(5, 10)).draw(driver)?;
@@ -226,6 +230,22 @@ fn display_expr(driver: &mut LedMatrix, expr: Expression) -> Result<(), Ws2812Es
         }
         Expression::Error => {
             Text::new("ERROR", Point::new(2, 11), BIG_TEXT).draw(driver)?;
+        }
+        Expression::Solver => {
+            Image::new(&crate::image::EYE_OPEN, Point::new(5, 3)).draw(driver)?;
+            Image::new(&crate::image::SOLVER, Point::new(17, 2)).draw(driver)?;
+        }
+        Expression::Angry => {
+            Image::new(&crate::image::EYE_ANGRY_RIGHT, Point::new(3, 3)).draw(driver)?;
+            Image::new(&crate::image::EYE_ANGRY_LEFT, Point::new(19, 3)).draw(driver)?;
+        }
+        Expression::Question => {
+            Image::new(&crate::image::EYE_OPEN, Point::new(5, 3)).draw(driver)?;
+            Image::new(&crate::image::EYE_ANGRY_RIGHT, Point::new(18, 3)).draw(driver)?;
+        }
+        Expression::Happy => {
+            Image::new(&crate::image::EYE_HAPPY, Point::new(5, 5)).draw(driver)?;
+            Image::new(&crate::image::EYE_HAPPY, Point::new(20, 5)).draw(driver)?;
         }
     }
     if matches!(expr, Expression::Blush) {

@@ -30,6 +30,7 @@ fn main() {
     let mut time = std::time::Instant::now();
     //display.scroll_text("hello world, this is unit 440729", "");
     //display.awawawa();
+    display.expression(Expression::Happy);
 
     loop {
         if std::time::Instant::now().duration_since(time) > std::time::Duration::from_secs(5) {
