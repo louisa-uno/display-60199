@@ -31,5 +31,8 @@ ws2812-esp32-rmt-driver = {version = "0.9", features = ["embedded-graphics-core"
 embedded-graphics = "0.8.1"
 embedded-hal = "1.0"
 
+# 0.8.1 breaks the build with idf 5.2.2 apparently
+esp32-nimble = "=0.8.0"
+
 [build-dependencies]
 embuild = "0.32.0"
