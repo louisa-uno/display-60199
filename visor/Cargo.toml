@@ -1,11 +1,11 @@
 [package]
-name = "display"
+name = "visor"
 version = "0.1.0"
 edition = "2021"
 resolver = "2"
 
 [[bin]]
-name = "display"
+name = "visor"
 harness = false # required to resolve rust-analyzer errors
 
 [profile.release]

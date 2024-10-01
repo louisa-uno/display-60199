@@ -51,6 +51,12 @@
               solvespace
               super-slicer-latest
             ]);
+          shellHook =
+            old.shellHook
+            + ''
+              rm -rf ./visor/.embuild
+              ln -sf ../.embuild ./visor/.embuild
+            '';
         });
     });
 }
