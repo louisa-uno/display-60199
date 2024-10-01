@@ -1,3 +1,5 @@
+use dioxus::prelude::*;
+
 // Result::unwrap is not const, so do it like this
 macro_rules! uuid {
     ($e:expr) => {
@@ -25,16 +27,23 @@ fn main() {
                 .expect("failed to parse log config"),
         )
         .init();
-    let rt = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .expect("failed to build tokio runtime");
-    if let Err(e) = rt.block_on(real_main()) {
-        println!("{:#?}", e);
-    }
+
+    launch(app);
 }
 
-async fn real_main() -> color_eyre::Result<()> {
+// async fn real_main() -> color_eyre::Result<()> {
+//     bluetooth.brightness.write(&[8]).await?;
+//     bluetooth.display.write(&[0, 0]).await?;
+//     Ok(())
+// }
+
+#[derive(Debug, Clone)]
+struct Bluetooth {
+    brightness: bluer::gatt::remote::Characteristic,
+    display: bluer::gatt::remote::Characteristic,
+}
+
+async fn find_characteristics() -> color_eyre::Result<Bluetooth> {
     let session = bluer::Session::new().await?;
     let adapter = session.default_adapter().await?;
     tracing::info!("acquired adapter");
@@ -42,18 +51,6 @@ async fn real_main() -> color_eyre::Result<()> {
     tracing::info!("connecting to device...");
     device.connect().await?;
     tracing::info!("connected!");
-    let bluetooth = find_characteristics(&device).await?;
-    bluetooth.brightness.write(&[8]).await?;
-    bluetooth.display.write(&[0, 0]).await?;
-    Ok(())
-}
-
-struct Bluetooth {
-    brightness: bluer::gatt::remote::Characteristic,
-    display: bluer::gatt::remote::Characteristic,
-}
-
-async fn find_characteristics(device: &bluer::Device) -> color_eyre::Result<Bluetooth> {
     let mut brightness = None;
     let mut display = None;
     for service in device.services().await? {
@@ -78,5 +75,33 @@ async fn find_characteristics(device: &bluer::Device) -> color_eyre::Result<Blue
             display,
         }),
         _ => Err(color_eyre::eyre::eyre!("characteristics not found")),
+    }
+}
+
+fn app() -> Element {
+    let bluetooth = use_resource(|| find_characteristics());
+    let mut bluetooth_signal = use_signal(|| Option::<Bluetooth>::None);
+
+    match &*bluetooth.read_unchecked() {
+        Some(Ok(bluetooth)) => {
+            *bluetooth_signal.write() = Some(bluetooth.clone());
+            rsx! { input_rendering_stuff { bluetooth: bluetooth_signal } }
+        }
+        Some(Err(e)) => {
+            rsx! {
+                "error: {e}"
+            }
+        }
+        None => rsx! { "connecting..." },
+    }
+}
+
+#[component]
+fn input_rendering_stuff(bluetooth: Signal<Option<Bluetooth>>) -> Element {
+    // we've been called with what is definitely a successful connection, so unwrap this and put it into global context
+    use_context_provider::<Bluetooth>(|| bluetooth.unwrap());
+    // TODO: something useful
+    rsx! {
+        "connected"
     }
 }

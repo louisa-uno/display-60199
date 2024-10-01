@@ -53,7 +53,13 @@
 
               # dev stuff
               pkg-config
+              cairo
               dbus
+              gobject-introspection
+              libsoup_3
+              pango
+              webkitgtk_4_1
+              xdotool
             ]);
           shellHook =
             old.shellHook
