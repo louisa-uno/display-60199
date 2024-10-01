@@ -50,6 +50,10 @@
             ++ (with pkgs; [
               solvespace
               super-slicer-latest
+
+              # dev stuff
+              pkg-config
+              dbus
             ]);
           shellHook =
             old.shellHook

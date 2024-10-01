@@ -1,0 +1,15 @@
+[package]
+name = "control"
+version = "0.1.0"
+edition = "2021"
+resolver = "2"
+
+[profile.dev.package.backtrace]
+opt-level = 3
+
+[dependencies]
+tokio = {version = "1", features = ["macros", "rt-multi-thread"]}
+bluer = {version = "0.17", features = ["bluetoothd"]}
+color-eyre = "0.6.3"
+tracing-subscriber = { version = "0.3.18", features = ["env-filter"] }
+tracing = "0.1.40"
