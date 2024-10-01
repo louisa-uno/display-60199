@@ -6,6 +6,7 @@ use embedded_graphics::{
     text::{renderer::TextRenderer, Text},
 };
 use esp_idf_hal::{gpio::OutputPin, peripheral::Peripheral, rmt::RmtChannel};
+use num_enum::TryFromPrimitive;
 use ws2812_esp32_rmt_driver::Ws2812Esp32RmtDriverError;
 
 type LedMatrix<'d> =
@@ -40,23 +41,23 @@ pub const SMALL_TEXT: MonoTextStyle<Rgb888> =
 pub const BIG_TEXT: MonoTextStyle<Rgb888> =
     MonoTextStyle::new(&embedded_graphics::mono_font::ascii::FONT_6X13, RED);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, TryFromPrimitive)]
+#[repr(u8)]
 pub enum Expression {
-    Blush,
-    AngleEyes,
     EyesOpen,
+    Happy,
     Wink,
-    Eepy,
-    W,
-    Error,
+    AngleEyes,
+    Blush,
     Solver,
     Angry,
     Question,
-    Happy,
+    Eepy,
+    W,
+    Error,
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(dead_code)]
 pub enum Animation {
     Wink,
@@ -96,17 +97,14 @@ impl<'d> Display<'d> {
         self.ws2812_driver.set_brightness(brightness);
     }
 
-    #[allow(dead_code)]
     pub fn expression(&mut self, expression: Expression) {
         self.current_display = CurrentDisplay::Expression(expression);
     }
 
-    #[allow(dead_code)]
     pub fn animation(&mut self, animation: Animation) {
         self.current_display = CurrentDisplay::Animation(animation, 0);
     }
 
-    #[allow(dead_code)]
     pub fn awawawa(&mut self) {
         self.animation(Animation::ScrollText {
             line1: "awawawaw".into(),

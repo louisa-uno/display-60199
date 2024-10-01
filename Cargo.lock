@@ -375,6 +375,7 @@ dependencies = [
  "esp-idf-svc",
  "esp32-nimble",
  "log",
+ "num_enum",
  "ws2812-esp32-rmt-driver",
 ]
 

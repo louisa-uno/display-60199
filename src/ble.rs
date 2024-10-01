@@ -3,6 +3,8 @@ use esp32_nimble::{
     NimbleProperties,
 };
 
+use crate::display::{Animation, Expression};
+
 const DEVICE_NAME: &str = "440729 visor";
 const ADVERTISING_DURATION: i32 = 30_000; // milliseconds
 
@@ -12,10 +14,21 @@ type CharacteristicMutex = std::sync::Arc<esp32_nimble::utilities::mutex::Mutex<
 pub struct Bluetooth {
     device: &'static mut BLEDevice,
     brightness_characteristic: CharacteristicMutex,
+    pub data_rx: std::sync::mpsc::Receiver<BtMessage>,
+}
+
+#[derive(Debug, Clone)]
+pub enum BtMessage {
+    SetBrightness(u8),
+    Expression(Expression),
+    Awawawa,
+    Animation(Animation),
 }
 
 impl Bluetooth {
     pub fn setup() -> Result<Self, BLEError> {
+        let (tx, rx) = std::sync::mpsc::channel();
+
         let ble_device = BLEDevice::take();
         BLEDevice::set_device_name(DEVICE_NAME)?;
 
@@ -65,12 +78,64 @@ impl Bluetooth {
                 | NimbleProperties::WRITE_ENC
                 | NimbleProperties::READ,
         );
-        char_brightness
-            .lock()
-            .set_value(&[crate::DEFAULT_BRIGHTNESS])
-            .on_write(|args| {
-                log::info!("wrote brightness characteristic: {:?}", args.recv_data());
-            });
+        {
+            let tx = tx.clone();
+            char_brightness
+                .lock()
+                .set_value(&[crate::BRIGHTNESS_DEFAULT])
+                .on_write(move |args| {
+                    let data = args.recv_data();
+                    log::info!("wrote brightness characteristic: {:?}", data);
+                    match data.get(0) {
+                        Some(b) => {
+                            if let Err(e) = tx.send(BtMessage::SetBrightness(*b)) {
+                                log::warn!("failed to send bt recv notification: {e:?}");
+                            }
+                        }
+                        _ => {
+                            args.reject();
+                            return;
+                        }
+                    }
+                });
+        }
+        let char_display = service.lock().create_characteristic(
+            uuid128!("46547e03-79d8-4cce-b828-96d8d78f7d48"),
+            NimbleProperties::WRITE | NimbleProperties::WRITE_AUTHEN | NimbleProperties::WRITE_ENC,
+        );
+        char_display.lock().on_write(move |args| {
+            let data = args.recv_data();
+            log::info!("wrote display characteristic: {:?}", data);
+            // yup... just parsing bytes
+            let message = match data.get(0) {
+                Some(0) => match data.get(1) {
+                    Some(b) => {
+                        if let Ok(expr) = crate::display::Expression::try_from(*b) {
+                            Some(BtMessage::Expression(expr))
+                        } else {
+                            log::warn!("expression index out of range: {b}");
+                            None
+                        }
+                    }
+                    None => None,
+                },
+                Some(1) => Some(BtMessage::Awawawa),
+                Some(2) => match data.get(1) {
+                    Some(0) => Some(BtMessage::Animation(Animation::Wink)),
+                    // TODO: scroll text here or as separate command?
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(msg) = message {
+                if let Err(e) = tx.send(msg) {
+                    log::warn!("failed sending notification of received data: {e:?}");
+                }
+            } else {
+                log::warn!("rejecting write of invalid data");
+                args.reject();
+            }
+        });
 
         ble_advertising
             .lock()
@@ -80,15 +145,7 @@ impl Bluetooth {
         Ok(Self {
             device: ble_device,
             brightness_characteristic: char_brightness,
+            data_rx: rx,
         })
-    }
-
-    pub fn get_brightness(&self) -> Option<u8> {
-        let mut guard = self.brightness_characteristic.lock();
-        let value = guard.value_mut().value();
-        if value.len() != 1 {
-            return None;
-        }
-        Some(value[0])
     }
 }
