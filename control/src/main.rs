@@ -31,12 +31,6 @@ fn main() {
     launch(app);
 }
 
-// async fn real_main() -> color_eyre::Result<()> {
-//     bluetooth.brightness.write(&[8]).await?;
-//     bluetooth.display.write(&[0, 0]).await?;
-//     Ok(())
-// }
-
 #[derive(Debug, Clone)]
 struct Bluetooth {
     brightness: bluer::gatt::remote::Characteristic,
@@ -81,6 +75,7 @@ async fn find_characteristics() -> color_eyre::Result<Bluetooth> {
 fn app() -> Element {
     let bluetooth = use_resource(|| find_characteristics());
     let mut bluetooth_signal = use_signal(|| Option::<Bluetooth>::None);
+    // do not under any circumstances read this again because then infinite loop :3
 
     match &*bluetooth.read_unchecked() {
         Some(Ok(bluetooth)) => {
@@ -100,8 +95,39 @@ fn app() -> Element {
 fn input_rendering_stuff(bluetooth: Signal<Option<Bluetooth>>) -> Element {
     // we've been called with what is definitely a successful connection, so unwrap this and put it into global context
     use_context_provider::<Bluetooth>(|| bluetooth.unwrap());
-    // TODO: something useful
+    let brightness = use_signal(|| 16);
     rsx! {
-        "connected"
+        h1 { "⛧-440729 visor control interface" },
+        render_brightness { brightness },
+    }
+}
+
+#[component]
+fn render_brightness(mut brightness: Signal<u8>) -> Element {
+    let b = *brightness.read();
+    let bluetooth = use_context::<Bluetooth>();
+    rsx! {
+        label { r#for: "brightness", "brightness" },
+        input {
+            id: "brightness", r#type: "range",
+            min: 8, max: 32, step: 1,
+            value: b as i64,
+            // oninput is called immediately when sliding the slider, so use that for updating the signal
+            oninput: move |ev: Event<FormData>| {
+                *brightness.write() = ev.data().parsed().unwrap();
+            },
+            // onchange is called only when releasing the slider, so use that for sending bluetooth data
+            onchange: move |ev: Event<FormData>| {
+                // aaaaa fuck this is hacky!!
+                let brightness_characteristic = bluetooth.brightness.clone();
+                let new_value = ev.data().parsed().unwrap();
+                spawn(async move {
+                    if let Err(e) = brightness_characteristic.write(&[new_value]).await {
+                        tracing::warn!("failed to update brightness: {e:?}");
+                    }
+                });
+            }
+        },
+        "{brightness}"
     }
 }
