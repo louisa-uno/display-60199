@@ -1,3 +1,5 @@
+use visor_common::Expression;
+
 use self::{ble::*, display::*};
 
 mod ble;

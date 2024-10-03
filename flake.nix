@@ -53,19 +53,32 @@
 
               # dev stuff
               pkg-config
+              at-spi2-atk
+              atkmm
               cairo
               dbus
+              gdk-pixbuf
+              glib
               gobject-introspection
+              gtk3
+              harfbuzz
               libsoup_3
+              openssl
               pango
               webkitgtk_4_1
               xdotool
             ]);
           shellHook =
             old.shellHook
+            # font size issues in nixos+wayland, see https://github.com/tauri-apps/tauri/issues/7354 for the xdg_data_dirs solution below
             + ''
-              rm -rf ./visor/.embuild
-              ln -sf ../.embuild ./visor/.embuild
+
+              if [ -e .embuild ]; then
+                rm -rf ./visor/.embuild
+                ln -sf ../.embuild ./visor/.embuild
+              fi
+
+              export XDG_DATA_DIRS="${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}:$XDG_DATA_DIRS"
             '';
         });
     });

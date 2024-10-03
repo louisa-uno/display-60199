@@ -2,8 +2,9 @@ use esp32_nimble::{
     enums::*, uuid128, BLEAdvertisementData, BLECharacteristic, BLEDevice, BLEError,
     NimbleProperties,
 };
+use visor_common::Expression;
 
-use crate::display::{Animation, Expression};
+use crate::display::Animation;
 
 const DEVICE_NAME: &str = "440729 visor";
 const ADVERTISING_DURATION: i32 = 30_000; // milliseconds
@@ -110,7 +111,7 @@ impl Bluetooth {
             let message = match data.get(0) {
                 Some(0) => match data.get(1) {
                     Some(b) => {
-                        if let Ok(expr) = crate::display::Expression::try_from(*b) {
+                        if let Some(expr) = Expression::from_repr(*b) {
                             Some(BtMessage::Expression(expr))
                         } else {
                             log::warn!("expression index out of range: {b}");

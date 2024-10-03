@@ -1,4 +1,9 @@
-use dioxus::prelude::*;
+use dioxus::{
+    desktop::{Config, WindowBuilder},
+    prelude::*,
+};
+use futures_util::StreamExt;
+use visor_common::{Expression, IntoEnumIterator};
 
 // Result::unwrap is not const, so do it like this
 macro_rules! uuid {
@@ -28,7 +33,12 @@ fn main() {
         )
         .init();
 
-    launch(app);
+    LaunchBuilder::desktop()
+        .with_cfg(
+            Config::new()
+                .with_window(WindowBuilder::new().with_title("⛧-440729 visor control interface")),
+        )
+        .launch(root);
 }
 
 #[derive(Debug, Clone)]
@@ -72,62 +82,162 @@ async fn find_characteristics() -> color_eyre::Result<Bluetooth> {
     }
 }
 
-fn app() -> Element {
-    let bluetooth = use_resource(|| find_characteristics());
-    let mut bluetooth_signal = use_signal(|| Option::<Bluetooth>::None);
-    // do not under any circumstances read this again because then infinite loop :3
+#[derive(Clone, Copy)]
+struct AppProps {
+    conn: Signal<ConnectionState>,
+    brightness: Signal<u8>,
+}
 
-    match &*bluetooth.read_unchecked() {
-        Some(Ok(bluetooth)) => {
-            *bluetooth_signal.write() = Some(bluetooth.clone());
-            rsx! { input_rendering_stuff { bluetooth: bluetooth_signal } }
+impl AppProps {
+    fn new() -> Self {
+        Self {
+            conn: Signal::new(ConnectionState::Disconnected),
+            brightness: Signal::new(16),
         }
-        Some(Err(e)) => {
-            rsx! {
-                "error: {e}"
-            }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BluetoothServiceSignal {
+    StartScan,
+    SetBrightness(u8),
+    SetExpression(Expression),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConnectionState {
+    Connected,
+    Disconnected,
+}
+
+async fn bluetooth_handling_service_thingy(
+    mut rx: UnboundedReceiver<BluetoothServiceSignal>,
+    mut props: AppProps,
+) {
+    let mut bluetooth = None;
+    while let Some(signal) = rx.next().await {
+        tracing::debug!("bluetoot service got signal: {signal:?}");
+        match signal {
+            BluetoothServiceSignal::StartScan => match find_characteristics().await {
+                Ok(bt) => {
+                    if let Ok(b) = bt.brightness.read().await {
+                        if let Some(b) = b.get(0) {
+                            *props.brightness.write() = *b;
+                        }
+                    }
+                    bluetooth.replace(bt);
+                    *props.conn.write() = ConnectionState::Connected;
+                }
+                Err(e) => {
+                    // TODO: handle this usefully
+                    tracing::error!("error connecting to bluetooth: {e:?}");
+                }
+            },
+            BluetoothServiceSignal::SetBrightness(b) => match &bluetooth {
+                None => {
+                    tracing::warn!("app signal brightness sent without connection");
+                }
+                Some(bt) => {
+                    if let Err(e) = bt.brightness.write(&[b]).await {
+                        tracing::error!("error setting brightness: {e:?}");
+                    }
+                }
+            },
+            BluetoothServiceSignal::SetExpression(expr) => match &bluetooth {
+                None => {
+                    tracing::warn!("app signal expression sent without connection");
+                }
+                Some(bt) => {
+                    let message = [0, expr as _];
+                    if let Err(e) = bt.display.write(&message).await {
+                        tracing::error!("error setting display: {e:?}");
+                    }
+                }
+            },
         }
-        None => rsx! { "connecting..." },
+    }
+}
+
+fn root() -> Element {
+    rsx! {
+        // this only works on master, requires https://github.com/DioxusLabs/dioxus/pull/2635
+        //head::Link { rel: "stylesheet", src: asset!(file("./assets/style.css")) },
+        style { {include_str!("../assets/style.css")} },
+        app_root { },
+    }
+}
+
+fn app_root() -> Element {
+    let props = use_context_provider(|| AppProps::new());
+    let bluetooth = use_coroutine(|rx| bluetooth_handling_service_thingy(rx, props));
+
+    let conn = props.conn.read();
+    match *conn {
+        ConnectionState::Connected => {
+            rsx! { input_rendering_stuff { } }
+        }
+        ConnectionState::Disconnected => {
+            bluetooth.send(BluetoothServiceSignal::StartScan);
+            rsx! { "connecting..." }
+        }
     }
 }
 
 #[component]
-fn input_rendering_stuff(bluetooth: Signal<Option<Bluetooth>>) -> Element {
-    // we've been called with what is definitely a successful connection, so unwrap this and put it into global context
-    use_context_provider::<Bluetooth>(|| bluetooth.unwrap());
-    let brightness = use_signal(|| 16);
+fn input_rendering_stuff() -> Element {
     rsx! {
         h1 { "⛧-440729 visor control interface" },
-        render_brightness { brightness },
+        render_brightness { },
+        render_display_ui { },
     }
 }
 
 #[component]
-fn render_brightness(mut brightness: Signal<u8>) -> Element {
-    let b = *brightness.read();
-    let bluetooth = use_context::<Bluetooth>();
+fn render_brightness() -> Element {
+    let sender = use_context::<Coroutine<BluetoothServiceSignal>>();
+    let mut props = use_context::<AppProps>();
     rsx! {
         label { r#for: "brightness", "brightness" },
         input {
             id: "brightness", r#type: "range",
             min: 8, max: 32, step: 1,
-            value: b as i64,
+            value: *props.brightness.read() as i64,
             // oninput is called immediately when sliding the slider, so use that for updating the signal
             oninput: move |ev: Event<FormData>| {
-                *brightness.write() = ev.data().parsed().unwrap();
+                *props.brightness.write() = ev.data().parsed().unwrap();
             },
             // onchange is called only when releasing the slider, so use that for sending bluetooth data
             onchange: move |ev: Event<FormData>| {
-                // aaaaa fuck this is hacky!!
-                let brightness_characteristic = bluetooth.brightness.clone();
-                let new_value = ev.data().parsed().unwrap();
-                spawn(async move {
-                    if let Err(e) = brightness_characteristic.write(&[new_value]).await {
-                        tracing::warn!("failed to update brightness: {e:?}");
-                    }
-                });
+                sender.send(BluetoothServiceSignal::SetBrightness(ev.data().parsed().unwrap()));
             }
         },
-        "{brightness}"
+        "{props.brightness}"
+    }
+}
+
+#[component]
+fn render_display_ui() -> Element {
+    rsx! {
+        div {
+            display: "flex",
+            flex_direction: "column",
+            for expr in Expression::iter() {
+                render_expression_button { expr }
+            }
+        },
+    }
+}
+
+#[component]
+fn render_expression_button(expr: Expression) -> Element {
+    let sender = use_context::<Coroutine<BluetoothServiceSignal>>();
+    let name: &'static str = expr.into();
+    rsx! {
+        button {
+            onclick: move |_ev| {
+                sender.send(BluetoothServiceSignal::SetExpression(expr));
+            },
+            {rsx!{"{name}"}}
+        },
     }
 }

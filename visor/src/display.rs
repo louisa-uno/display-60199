@@ -6,7 +6,7 @@ use embedded_graphics::{
     text::{renderer::TextRenderer, Text},
 };
 use esp_idf_hal::{gpio::OutputPin, peripheral::Peripheral, rmt::RmtChannel};
-use num_enum::TryFromPrimitive;
+use visor_common::Expression;
 use ws2812_esp32_rmt_driver::Ws2812Esp32RmtDriverError;
 
 type LedMatrix<'d> =
@@ -40,22 +40,6 @@ pub const SMALL_TEXT: MonoTextStyle<Rgb888> =
     MonoTextStyle::new(&embedded_graphics::mono_font::ascii::FONT_5X7, PURPLE);
 pub const BIG_TEXT: MonoTextStyle<Rgb888> =
     MonoTextStyle::new(&embedded_graphics::mono_font::ascii::FONT_6X13, RED);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, TryFromPrimitive)]
-#[repr(u8)]
-pub enum Expression {
-    EyesOpen,
-    Happy,
-    Wink,
-    AngleEyes,
-    Blush,
-    Solver,
-    Angry,
-    Question,
-    Eepy,
-    W,
-    Error,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(dead_code)]
