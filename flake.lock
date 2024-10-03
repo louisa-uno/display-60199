@@ -12,11 +12,11 @@
       },
       "locked": {
         "host": "git.catgirl.cloud",
-        "lastModified": 1726136189,
-        "narHash": "sha256-PmjbTVMs6ED1ZQK45yLB1H8QEkmXiPcIWWklOvRWCa4=",
+        "lastModified": 1727968301,
+        "narHash": "sha256-fDbmVtUWl3o7Xj44Bc24a7XcPekoBd3pK8Tv78eINzU=",
         "owner": "999eagle",
         "repo": "esp-dev-flake",
-        "rev": "bc0f05e8f6d89f13f8dc15a44b30f3e3894792d8",
+        "rev": "b4e98c9344592011ad6cd0853960561234dd1619",
         "type": "gitlab"
       },
       "original": {
