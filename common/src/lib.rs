@@ -18,3 +18,29 @@ pub enum Expression {
     W,
     Error,
 }
+
+#[derive(Debug, Clone)]
+pub enum DisplayMessage {
+    Expression(Expression),
+    Awawawa,
+}
+
+impl DisplayMessage {
+    pub fn serialize(&self) -> Vec<u8> {
+        match &self {
+            Self::Expression(expr) => vec![0, *expr as _],
+            Self::Awawawa => vec![1],
+        }
+    }
+
+    pub fn deserialize(data: &[u8]) -> Option<Self> {
+        match data.get(0) {
+            Some(0) => data
+                .get(1)
+                .and_then(|b| Expression::from_repr(*b))
+                .map(Self::Expression),
+            Some(1) => Some(Self::Awawawa),
+            Some(_) | None => None,
+        }
+    }
+}

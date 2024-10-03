@@ -1,4 +1,4 @@
-use visor_common::Expression;
+use visor_common::{DisplayMessage, Expression};
 
 use self::{ble::*, display::*};
 
@@ -37,15 +37,10 @@ fn main() {
                 BtMessage::SetBrightness(b) => {
                     display.set_brightness(b.clamp(BRIGHTNESS_MIN, BRIGHTNESS_MAX));
                 }
-                BtMessage::Expression(expr) => {
-                    display.expression(expr);
-                }
-                BtMessage::Awawawa => {
-                    display.awawawa();
-                }
-                BtMessage::Animation(anim) => {
-                    display.animation(anim);
-                }
+                BtMessage::SetDisplay(d) => match d {
+                    DisplayMessage::Expression(expr) => display.expression(expr),
+                    DisplayMessage::Awawawa => display.awawawa(),
+                },
             }
         }
         if std::time::Instant::now().duration_since(time) > std::time::Duration::from_secs(5) {

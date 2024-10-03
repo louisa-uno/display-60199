@@ -2,9 +2,7 @@ use esp32_nimble::{
     enums::*, uuid128, BLEAdvertisementData, BLECharacteristic, BLEDevice, BLEError,
     NimbleProperties,
 };
-use visor_common::Expression;
-
-use crate::display::Animation;
+use visor_common::DisplayMessage;
 
 const DEVICE_NAME: &str = "440729 visor";
 const ADVERTISING_DURATION: i32 = 30_000; // milliseconds
@@ -21,9 +19,7 @@ pub struct Bluetooth {
 #[derive(Debug, Clone)]
 pub enum BtMessage {
     SetBrightness(u8),
-    Expression(Expression),
-    Awawawa,
-    Animation(Animation),
+    SetDisplay(DisplayMessage),
 }
 
 impl Bluetooth {
@@ -107,29 +103,8 @@ impl Bluetooth {
         char_display.lock().on_write(move |args| {
             let data = args.recv_data();
             log::info!("wrote display characteristic: {:?}", data);
-            // yup... just parsing bytes
-            let message = match data.get(0) {
-                Some(0) => match data.get(1) {
-                    Some(b) => {
-                        if let Some(expr) = Expression::from_repr(*b) {
-                            Some(BtMessage::Expression(expr))
-                        } else {
-                            log::warn!("expression index out of range: {b}");
-                            None
-                        }
-                    }
-                    None => None,
-                },
-                Some(1) => Some(BtMessage::Awawawa),
-                Some(2) => match data.get(1) {
-                    Some(0) => Some(BtMessage::Animation(Animation::Wink)),
-                    // TODO: scroll text here or as separate command?
-                    _ => None,
-                },
-                _ => None,
-            };
-            if let Some(msg) = message {
-                if let Err(e) = tx.send(msg) {
+            if let Some(msg) = DisplayMessage::deserialize(data) {
+                if let Err(e) = tx.send(BtMessage::SetDisplay(msg)) {
                     log::warn!("failed sending notification of received data: {e:?}");
                 }
             } else {

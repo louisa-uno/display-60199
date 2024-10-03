@@ -3,7 +3,7 @@ use dioxus::{
     prelude::*,
 };
 use futures_util::StreamExt;
-use visor_common::{Expression, IntoEnumIterator};
+use visor_common::{DisplayMessage, Expression, IntoEnumIterator};
 
 // Result::unwrap is not const, so do it like this
 macro_rules! uuid {
@@ -97,11 +97,11 @@ impl AppProps {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 enum BluetoothServiceSignal {
     StartScan,
     SetBrightness(u8),
-    SetExpression(Expression),
+    SetDisplay(DisplayMessage),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,13 +143,13 @@ async fn bluetooth_handling_service_thingy(
                     }
                 }
             },
-            BluetoothServiceSignal::SetExpression(expr) => match &bluetooth {
+            BluetoothServiceSignal::SetDisplay(disp) => match &bluetooth {
                 None => {
                     tracing::warn!("app signal expression sent without connection");
                 }
                 Some(bt) => {
-                    let message = [0, expr as _];
-                    if let Err(e) = bt.display.write(&message).await {
+                    let message = disp.serialize();
+                    if let Err(e) = bt.display.write(&message[..]).await {
                         tracing::error!("error setting display: {e:?}");
                     }
                 }
@@ -217,12 +217,19 @@ fn render_brightness() -> Element {
 
 #[component]
 fn render_display_ui() -> Element {
+    let sender = use_context::<Coroutine<BluetoothServiceSignal>>();
     rsx! {
         div {
             display: "flex",
             flex_direction: "column",
             for expr in Expression::iter() {
                 render_expression_button { expr }
+            }
+            button {
+                onclick: move |_ev| {
+                    sender.send(BluetoothServiceSignal::SetDisplay(DisplayMessage::Awawawa));
+                },
+                "awawawawa"
             }
         },
     }
@@ -235,9 +242,9 @@ fn render_expression_button(expr: Expression) -> Element {
     rsx! {
         button {
             onclick: move |_ev| {
-                sender.send(BluetoothServiceSignal::SetExpression(expr));
+                sender.send(BluetoothServiceSignal::SetDisplay(DisplayMessage::Expression(expr)));
             },
-            {rsx!{"{name}"}}
+            "{name}"
         },
     }
 }
