@@ -3,7 +3,7 @@ use strum::{EnumIter, FromRepr, IntoStaticStr};
 pub use strum::IntoEnumIterator;
 
 pub const BRIGHTNESS_DEFAULT: u8 = 16;
-pub const BRIGHTNESS_MIN: u8 = 8;
+pub const BRIGHTNESS_MIN: u8 = 6;
 pub const BRIGHTNESS_MAX: u8 = 32;
 
 pub const BLE_UUID_VISOR_SERIVCE: &str = "3dde6590-6f5f-4539-856c-e7a642ed6f25";
