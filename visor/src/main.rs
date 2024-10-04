@@ -39,7 +39,7 @@ fn main() {
                 }
                 BtMessage::SetDisplay(d) => match d {
                     DisplayMessage::Expression(expr) => display.expression(expr),
-                    DisplayMessage::Awawawa => display.awawawa(),
+                    DisplayMessage::Animation(anim) => display.animation(anim),
                 },
             }
         }

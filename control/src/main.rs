@@ -3,7 +3,7 @@ use dioxus::{
     prelude::*,
 };
 use futures_util::StreamExt;
-use visor_common::{DisplayMessage, Expression, IntoEnumIterator};
+use visor_common::{Animation, DisplayMessage, Expression, IntoEnumIterator};
 
 // Result::unwrap is not const, so do it like this
 macro_rules! uuid {
@@ -197,39 +197,42 @@ fn render_brightness() -> Element {
     let sender = use_context::<Coroutine<BluetoothServiceSignal>>();
     let mut props = use_context::<AppProps>();
     rsx! {
-        label { r#for: "brightness", "brightness" },
-        input {
-            id: "brightness", r#type: "range",
-            min: 8, max: 32, step: 1,
-            value: *props.brightness.read() as i64,
-            // oninput is called immediately when sliding the slider, so use that for updating the signal
-            oninput: move |ev: Event<FormData>| {
-                *props.brightness.write() = ev.data().parsed().unwrap();
+        div {
+            display: "flex",
+            flex_direction: "row",
+            align_items: "center",
+            label { r#for: "brightness", "brightness" },
+            input {
+                id: "brightness", r#type: "range",
+                min: 8, max: 32, step: 1,
+                value: *props.brightness.read() as i64,
+                // oninput is called immediately when sliding the slider, so use that for updating the signal
+                oninput: move |ev: Event<FormData>| {
+                    *props.brightness.write() = ev.data().parsed().unwrap();
+                },
+                // onchange is called only when releasing the slider, so use that for sending bluetooth data
+                onchange: move |ev: Event<FormData>| {
+                    sender.send(BluetoothServiceSignal::SetBrightness(ev.data().parsed().unwrap()));
+                }
             },
-            // onchange is called only when releasing the slider, so use that for sending bluetooth data
-            onchange: move |ev: Event<FormData>| {
-                sender.send(BluetoothServiceSignal::SetBrightness(ev.data().parsed().unwrap()));
-            }
-        },
-        "{props.brightness}"
+            "{props.brightness}"
+        }
     }
 }
 
 #[component]
 fn render_display_ui() -> Element {
-    let sender = use_context::<Coroutine<BluetoothServiceSignal>>();
     rsx! {
         div {
             display: "flex",
             flex_direction: "column",
+            h2 { "expr" }
             for expr in Expression::iter() {
                 render_expression_button { expr }
             }
-            button {
-                onclick: move |_ev| {
-                    sender.send(BluetoothServiceSignal::SetDisplay(DisplayMessage::Awawawa));
-                },
-                "awawawawa"
+            h2 { "anim" }
+            for anim in Animation::iter() {
+                render_animation_button { anim }
             }
         },
     }
@@ -243,6 +246,20 @@ fn render_expression_button(expr: Expression) -> Element {
         button {
             onclick: move |_ev| {
                 sender.send(BluetoothServiceSignal::SetDisplay(DisplayMessage::Expression(expr)));
+            },
+            "{name}"
+        },
+    }
+}
+
+#[component]
+fn render_animation_button(anim: Animation) -> Element {
+    let sender = use_context::<Coroutine<BluetoothServiceSignal>>();
+    let name: &'static str = anim.into();
+    rsx! {
+        button {
+            onclick: move |_ev| {
+                sender.send(BluetoothServiceSignal::SetDisplay(DisplayMessage::Animation(anim)));
             },
             "{name}"
         },

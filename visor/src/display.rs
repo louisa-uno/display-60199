@@ -6,7 +6,7 @@ use embedded_graphics::{
     text::{renderer::TextRenderer, Text},
 };
 use esp_idf_hal::{gpio::OutputPin, peripheral::Peripheral, rmt::RmtChannel};
-use visor_common::Expression;
+use visor_common::{Animation, Expression};
 use ws2812_esp32_rmt_driver::Ws2812Esp32RmtDriverError;
 
 type LedMatrix<'d> =
@@ -43,7 +43,7 @@ pub const BIG_TEXT: MonoTextStyle<Rgb888> =
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(dead_code)]
-pub enum Animation {
+pub enum InternalAnimation {
     Wink,
     ScrollText {
         line1: String,
@@ -56,7 +56,7 @@ pub enum Animation {
 #[derive(Clone, PartialEq, Eq)]
 enum CurrentDisplay {
     Expression(Expression),
-    Animation(Animation, u8),
+    Animation(InternalAnimation, u8),
 }
 
 pub struct Display<'d> {
@@ -86,16 +86,16 @@ impl<'d> Display<'d> {
     }
 
     pub fn animation(&mut self, animation: Animation) {
-        self.current_display = CurrentDisplay::Animation(animation, 0);
-    }
-
-    pub fn awawawa(&mut self) {
-        self.animation(Animation::ScrollText {
-            line1: "awawawaw".into(),
-            line2: "wawawawa".into(),
-            width: 40,
-            speed: 40,
-        });
+        let anim = match animation {
+            Animation::Awawawa => InternalAnimation::ScrollText {
+                line1: "awawawaw".into(),
+                line2: "wawawawa".into(),
+                width: 40,
+                speed: 40,
+            },
+            Animation::Wink => InternalAnimation::Wink,
+        };
+        self.current_display = CurrentDisplay::Animation(anim, 0);
     }
 
     #[allow(dead_code)]
@@ -105,12 +105,15 @@ impl<'d> Display<'d> {
         let width = measure_text_width(&SMALL_TEXT, &line1)
             .max(measure_text_width(&SMALL_TEXT, &line2))
             + SMALL_TEXT.font.character_size.width * 3;
-        self.animation(Animation::ScrollText {
-            line1,
-            line2,
-            width: width as _,
-            speed: 100,
-        });
+        self.current_display = CurrentDisplay::Animation(
+            InternalAnimation::ScrollText {
+                line1,
+                line2,
+                width: width as _,
+                speed: 100,
+            },
+            0,
+        );
     }
 
     pub fn render(&mut self) -> Result<Option<u64>, Ws2812Esp32RmtDriverError> {
@@ -146,22 +149,22 @@ fn measure_text_width(font: &MonoTextStyle<Rgb888>, text: &str) -> u32 {
 
 fn display_anim(
     driver: &mut LedMatrix,
-    anim: &mut Animation,
+    anim: &mut InternalAnimation,
     state: &mut u8,
 ) -> Result<(Option<CurrentDisplay>, Option<u64>), Ws2812Esp32RmtDriverError> {
     match (anim, *state) {
-        (Animation::Wink, 0) => {
+        (InternalAnimation::Wink, 0) => {
             display_expr(driver, Expression::Wink)?;
             *state = 1;
             Ok((None, Some(180)))
         }
-        (Animation::Wink, 1) => {
+        (InternalAnimation::Wink, 1) => {
             display_expr(driver, Expression::EyesOpen)?;
             Ok((Some(CurrentDisplay::Expression(Expression::EyesOpen)), None))
         }
-        (Animation::Wink, _) => unreachable!(),
+        (InternalAnimation::Wink, _) => unreachable!(),
         (
-            Animation::ScrollText {
+            InternalAnimation::ScrollText {
                 line1,
                 line2,
                 width,
