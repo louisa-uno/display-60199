@@ -2,6 +2,14 @@ use strum::{EnumIter, FromRepr, IntoStaticStr};
 
 pub use strum::IntoEnumIterator;
 
+pub const BRIGHTNESS_DEFAULT: u8 = 16;
+pub const BRIGHTNESS_MIN: u8 = 8;
+pub const BRIGHTNESS_MAX: u8 = 32;
+
+pub const BLE_UUID_VISOR_SERIVCE: &str = "3dde6590-6f5f-4539-856c-e7a642ed6f25";
+pub const BLE_UUID_BRIGHTNESS_CHARACTERISTIC: &str = "ce29c55e-46ae-425f-8019-4566291d9d27";
+pub const BLE_UUID_DISPLAY_CHARACTERISTIC: &str = "46547e03-79d8-4cce-b828-96d8d78f7d48";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, FromRepr, IntoStaticStr)]
 #[repr(u8)]
 #[strum(serialize_all = "snake_case")]

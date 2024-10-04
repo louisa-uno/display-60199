@@ -16,9 +16,11 @@ macro_rules! uuid {
 }
 
 const DEVICE_ADDRESS: bluer::Address = bluer::Address::new([0x40, 0x4c, 0xca, 0x44, 0x8e, 0xd2]);
-const SERVICE_UUID: bluer::Uuid = uuid!("3dde6590-6f5f-4539-856c-e7a642ed6f25");
-const BRIGHTNESS_CHARACTERISTIC_UUID: bluer::Uuid = uuid!("ce29c55e-46ae-425f-8019-4566291d9d27");
-const DISPLAY_CHARACTERISTIC_UUID: bluer::Uuid = uuid!("46547e03-79d8-4cce-b828-96d8d78f7d48");
+const SERVICE_UUID: bluer::Uuid = uuid!(visor_common::BLE_UUID_VISOR_SERIVCE);
+const BRIGHTNESS_CHARACTERISTIC_UUID: bluer::Uuid =
+    uuid!(visor_common::BLE_UUID_BRIGHTNESS_CHARACTERISTIC);
+const DISPLAY_CHARACTERISTIC_UUID: bluer::Uuid =
+    uuid!(visor_common::BLE_UUID_DISPLAY_CHARACTERISTIC);
 
 fn main() {
     color_eyre::install().expect("failed to install eyre");
@@ -92,7 +94,7 @@ impl AppProps {
     fn new() -> Self {
         Self {
             conn: Signal::new(ConnectionState::Disconnected),
-            brightness: Signal::new(16),
+            brightness: Signal::new(visor_common::BRIGHTNESS_DEFAULT),
         }
     }
 }
@@ -204,7 +206,7 @@ fn render_brightness() -> Element {
             label { r#for: "brightness", "brightness" },
             input {
                 id: "brightness", r#type: "range",
-                min: 8, max: 32, step: 1,
+                min: visor_common::BRIGHTNESS_MIN as i64, max: visor_common::BRIGHTNESS_MAX as i64, step: 1,
                 value: *props.brightness.read() as i64,
                 // oninput is called immediately when sliding the slider, so use that for updating the signal
                 oninput: move |ev: Event<FormData>| {

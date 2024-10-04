@@ -2,7 +2,7 @@ use esp32_nimble::{
     enums::*, uuid128, BLEAdvertisementData, BLECharacteristic, BLEDevice, BLEError,
     NimbleProperties,
 };
-use visor_common::DisplayMessage;
+use visor_common::{DisplayMessage, BRIGHTNESS_DEFAULT};
 
 const DEVICE_NAME: &str = "440729 visor";
 const ADVERTISING_DURATION: i32 = 30_000; // milliseconds
@@ -67,9 +67,9 @@ impl Bluetooth {
             });
 
         // yup this is the 440729 visor service uuid now
-        let service = ble_server.create_service(uuid128!("3dde6590-6f5f-4539-856c-e7a642ed6f25"));
+        let service = ble_server.create_service(uuid128!(visor_common::BLE_UUID_VISOR_SERIVCE));
         let char_brightness = service.lock().create_characteristic(
-            uuid128!("ce29c55e-46ae-425f-8019-4566291d9d27"),
+            uuid128!(visor_common::BLE_UUID_BRIGHTNESS_CHARACTERISTIC),
             NimbleProperties::WRITE
                 | NimbleProperties::WRITE_AUTHEN
                 | NimbleProperties::WRITE_ENC
@@ -79,7 +79,7 @@ impl Bluetooth {
             let tx = tx.clone();
             char_brightness
                 .lock()
-                .set_value(&[crate::BRIGHTNESS_DEFAULT])
+                .set_value(&[BRIGHTNESS_DEFAULT])
                 .on_write(move |args| {
                     let data = args.recv_data();
                     log::info!("wrote brightness characteristic: {:?}", data);
@@ -97,7 +97,7 @@ impl Bluetooth {
                 });
         }
         let char_display = service.lock().create_characteristic(
-            uuid128!("46547e03-79d8-4cce-b828-96d8d78f7d48"),
+            uuid128!(visor_common::BLE_UUID_DISPLAY_CHARACTERISTIC),
             NimbleProperties::WRITE | NimbleProperties::WRITE_AUTHEN | NimbleProperties::WRITE_ENC,
         );
         char_display.lock().on_write(move |args| {

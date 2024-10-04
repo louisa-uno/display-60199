@@ -1,4 +1,6 @@
-use visor_common::{DisplayMessage, Expression};
+use visor_common::{
+    DisplayMessage, Expression, BRIGHTNESS_DEFAULT, BRIGHTNESS_MAX, BRIGHTNESS_MIN,
+};
 
 use self::{ble::*, display::*};
 
@@ -8,10 +10,6 @@ mod display;
 mod image {
     include!(concat!(env!("OUT_DIR"), "/images.rs"));
 }
-
-const BRIGHTNESS_DEFAULT: u8 = 16;
-const BRIGHTNESS_MIN: u8 = 8;
-const BRIGHTNESS_MAX: u8 = 32;
 
 fn main() {
     esp_idf_svc::sys::link_patches();
