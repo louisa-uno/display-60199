@@ -142,6 +142,8 @@ async fn bluetooth_handling_service_thingy(
                 Some(bt) => {
                     if let Err(e) = bt.brightness.write(&[b]).await {
                         tracing::error!("error setting brightness: {e:?}");
+                    } else {
+                        tracing::trace!("bt brightness message sent");
                     }
                 }
             },
@@ -153,6 +155,8 @@ async fn bluetooth_handling_service_thingy(
                     let message = disp.serialize();
                     if let Err(e) = bt.display.write(&message[..]).await {
                         tracing::error!("error setting display: {e:?}");
+                    } else {
+                        tracing::trace!("bt display message sent");
                     }
                 }
             },
@@ -210,10 +214,12 @@ fn render_brightness() -> Element {
                 value: *props.brightness.read() as i64,
                 // oninput is called immediately when sliding the slider, so use that for updating the signal
                 oninput: move |ev: Event<FormData>| {
+                    tracing::trace!("brightness slider oninput");
                     *props.brightness.write() = ev.data().parsed().unwrap();
                 },
                 // onchange is called only when releasing the slider, so use that for sending bluetooth data
                 onchange: move |ev: Event<FormData>| {
+                    tracing::trace!("brightness slider onchange");
                     sender.send(BluetoothServiceSignal::SetBrightness(ev.data().parsed().unwrap()));
                 }
             },
@@ -247,6 +253,7 @@ fn render_expression_button(expr: Expression) -> Element {
     rsx! {
         button {
             onclick: move |_ev| {
+                tracing::trace!("expr button {} onclick", name);
                 sender.send(BluetoothServiceSignal::SetDisplay(DisplayMessage::Expression(expr)));
             },
             "{name}"
@@ -261,6 +268,7 @@ fn render_animation_button(anim: Animation) -> Element {
     rsx! {
         button {
             onclick: move |_ev| {
+                tracing::trace!("anim button {} onclick", name);
                 sender.send(BluetoothServiceSignal::SetDisplay(DisplayMessage::Animation(anim)));
             },
             "{name}"
