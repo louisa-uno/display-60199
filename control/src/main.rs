@@ -1,8 +1,11 @@
+use std::{collections::HashMap, mem::Discriminant};
+
 use dioxus::{
     desktop::{Config, WindowBuilder},
     prelude::*,
 };
 use futures_util::StreamExt;
+use tokio::task::JoinHandle;
 use visor_common::{Animation, DisplayMessage, Expression, IntoEnumIterator};
 
 // Result::unwrap is not const, so do it like this
@@ -112,13 +115,45 @@ enum ConnectionState {
     Disconnected,
 }
 
+#[derive(Debug, Clone)]
+enum BluetoothServiceSignalWithTimeout {
+    SetBrightness(u8),
+}
+
+async fn bluetooth_timeout_service_thingy(
+    mut rx: UnboundedReceiver<BluetoothServiceSignalWithTimeout>,
+    sender: Coroutine<BluetoothServiceSignal>,
+) {
+    let mut fut: HashMap<Discriminant<BluetoothServiceSignalWithTimeout>, JoinHandle<()>> =
+        HashMap::new();
+    let sender = sender.tx();
+    while let Some(signal) = rx.next().await {
+        let disc = std::mem::discriminant(&signal);
+        let new_signal = match signal {
+            BluetoothServiceSignalWithTimeout::SetBrightness(b) => {
+                BluetoothServiceSignal::SetBrightness(b)
+            }
+        };
+        let sender = sender.clone();
+        let task = tokio::task::spawn(async move {
+            tokio::time::sleep(tokio::time::Duration::from_millis(150)).await;
+            tracing::trace!("sending signal to main task");
+            let _ = sender.unbounded_send(new_signal);
+        });
+        if let Some(task) = fut.insert(disc, task) {
+            tracing::trace!("aborting existing future for {:?}", disc);
+            task.abort();
+        }
+    }
+}
+
 async fn bluetooth_handling_service_thingy(
     mut rx: UnboundedReceiver<BluetoothServiceSignal>,
     mut props: AppProps,
 ) {
     let mut bluetooth = None;
     while let Some(signal) = rx.next().await {
-        tracing::debug!("bluetoot service got signal: {signal:?}");
+        tracing::debug!("bluetooth service got signal: {signal:?}");
         match signal {
             BluetoothServiceSignal::StartScan => match find_characteristics().await {
                 Ok(bt) => {
@@ -176,6 +211,7 @@ fn root() -> Element {
 fn app_root() -> Element {
     let props = use_context_provider(|| AppProps::new());
     let bluetooth = use_coroutine(|rx| bluetooth_handling_service_thingy(rx, props));
+    let _ = use_coroutine(|rx| bluetooth_timeout_service_thingy(rx, bluetooth));
 
     let conn = props.conn.read();
     match *conn {
@@ -200,7 +236,7 @@ fn input_rendering_stuff() -> Element {
 
 #[component]
 fn render_brightness() -> Element {
-    let sender = use_context::<Coroutine<BluetoothServiceSignal>>();
+    let sender = use_context::<Coroutine<BluetoothServiceSignalWithTimeout>>();
     let mut props = use_context::<AppProps>();
     rsx! {
         div {
@@ -216,11 +252,14 @@ fn render_brightness() -> Element {
                 oninput: move |ev: Event<FormData>| {
                     tracing::trace!("brightness slider oninput");
                     *props.brightness.write() = ev.data().parsed().unwrap();
+                    // mobile doesn't send onchange events at all????
+                    // so in this case, we just send events with a timeout...
+                    sender.send(BluetoothServiceSignalWithTimeout::SetBrightness(ev.data().parsed().unwrap()));
                 },
-                // onchange is called only when releasing the slider, so use that for sending bluetooth data
-                onchange: move |ev: Event<FormData>| {
+                // onchange is called only when releasing the slider, which would be good for sending bluetooth messages,
+                // but also this only works on desktop, so it's useless
+                onchange: move |_ev: Event<FormData>| {
                     tracing::trace!("brightness slider onchange");
-                    sender.send(BluetoothServiceSignal::SetBrightness(ev.data().parsed().unwrap()));
                 }
             },
             "{props.brightness}"
