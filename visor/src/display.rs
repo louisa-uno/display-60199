@@ -220,12 +220,20 @@ fn display_expr(driver: &mut LedMatrix, expr: Expression) -> Result<(), Ws2812Es
             Image::new(&crate::image::EYE_OPEN, Point::new(5, 3)).draw(driver)?;
             Image::new(&crate::image::SOLVER, Point::new(17, 2)).draw(driver)?;
         }
+        Expression::SolverAngry => {
+            Image::new(&crate::image::EYE_ANGRY_RIGHT, Point::new(3, 3)).draw(driver)?;
+            Image::new(&crate::image::SOLVER, Point::new(17, 2)).draw(driver)?;
+        }
         Expression::Angry => {
             Image::new(&crate::image::EYE_ANGRY_RIGHT, Point::new(3, 3)).draw(driver)?;
             Image::new(&crate::image::EYE_ANGRY_LEFT, Point::new(19, 3)).draw(driver)?;
         }
         Expression::Question => {
             Image::new(&crate::image::EYE_OPEN, Point::new(5, 3)).draw(driver)?;
+            Image::new(&crate::image::EYE_ANGRY_RIGHT, Point::new(18, 3)).draw(driver)?;
+        }
+        Expression::Concerned => {
+            Image::new(&crate::image::EYE_ANGRY_LEFT, Point::new(4, 3)).draw(driver)?;
             Image::new(&crate::image::EYE_ANGRY_RIGHT, Point::new(18, 3)).draw(driver)?;
         }
         Expression::Happy => {
