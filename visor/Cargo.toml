@@ -29,12 +29,15 @@ log = { version = "0.4", default-features = false }
 esp-idf-svc = { version = "0.49", default-features = false }
 esp-idf-hal = "0.44"
 
-ws2812-esp32-rmt-driver = {version = "0.9", features = ["embedded-graphics-core"]}
+ws2812-esp32-rmt-driver = { version = "0.9", features = ["embedded-graphics-core"] }
 embedded-graphics = "0.8.1"
 embedded-hal = "1.0"
+embedded-hal-bus = { version="0.2", features = ["std"] }
+mpr121-hal = { git = "https://gitlab.com/999eagle/mpr121-hal.git", branch = "hal-1.0" }
 
 # 0.8.1 breaks the build with idf 5.2.2 apparently
 esp32-nimble = "=0.8.0"
+rand = "0.8.5"
 
 [build-dependencies]
 embuild = "0.32.0"

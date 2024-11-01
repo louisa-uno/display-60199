@@ -3,11 +3,14 @@ use embedded_graphics::{
     mono_font::MonoTextStyle,
     pixelcolor::Rgb888,
     prelude::*,
+    primitives::{Line, PrimitiveStyle},
     text::{renderer::TextRenderer, Text},
 };
 use esp_idf_hal::{gpio::OutputPin, peripheral::Peripheral, rmt::RmtChannel};
 use visor_common::{Animation, Expression};
 use ws2812_esp32_rmt_driver::Ws2812Esp32RmtDriverError;
+
+mod sort;
 
 type LedMatrix<'d> =
     ws2812_esp32_rmt_driver::lib_embedded_graphics::Ws2812DrawTarget<'d, ThatFuckingDisplayShape>;
@@ -51,6 +54,7 @@ pub enum InternalAnimation {
         width: u8,
         speed: u8,
     },
+    Bubblesort(self::sort::Bubblesort),
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -94,6 +98,7 @@ impl<'d> Display<'d> {
                 speed: 40,
             },
             Animation::Wink => InternalAnimation::Wink,
+            Animation::Bubblesort => InternalAnimation::Bubblesort(self::sort::Bubblesort::new()),
         };
         self.current_display = CurrentDisplay::Animation(anim, 0);
     }
@@ -187,6 +192,34 @@ fn display_anim(
             *state -= 1;
 
             Ok((None, Some(*speed as _)))
+        }
+        (InternalAnimation::Bubblesort(state), _) => {
+            let result = state.next();
+            for (i, data) in state.data.iter().enumerate() {
+                Line::new(
+                    Point::new(16 + (i as i32), 15),
+                    Point::new(16 + (i as i32), 15 - (*data as i32)),
+                )
+                .into_styled(PrimitiveStyle::with_stroke(PURPLE, 1))
+                .draw(driver)?;
+                Line::new(
+                    Point::new(15 - (i as i32), 15),
+                    Point::new(15 - (i as i32), 15 - (*data as i32)),
+                )
+                .into_styled(PrimitiveStyle::with_stroke(PURPLE, 1))
+                .draw(driver)?;
+            }
+            if result.is_none() {
+                Ok((
+                    Some(CurrentDisplay::Animation(
+                        InternalAnimation::Bubblesort(self::sort::Bubblesort::new()),
+                        0,
+                    )),
+                    Some(500),
+                ))
+            } else {
+                Ok((None, Some(100)))
+            }
         }
     }
 }

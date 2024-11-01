@@ -35,6 +35,7 @@ pub enum Expression {
 pub enum Animation {
     Awawawa,
     Wink,
+    Bubblesort,
 }
 
 #[derive(Debug, Clone)]
