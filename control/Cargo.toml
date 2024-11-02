@@ -18,3 +18,4 @@ tracing = "0.1.40"
 dioxus = { version = "0.5.6", features = ["desktop"] }
 futures-channel = "0.3.30"
 futures-util = "0.3.30"
+pin-project = "1"

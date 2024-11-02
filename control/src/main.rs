@@ -1,12 +1,15 @@
 use std::{collections::HashMap, mem::Discriminant};
 
+use bluer::DeviceEvent;
 use dioxus::{
     desktop::{Config, WindowBuilder},
     prelude::*,
 };
-use futures_util::StreamExt;
+use futures_util::{future::Either, StreamExt};
 use tokio::task::JoinHandle;
 use visor_common::{Animation, DisplayMessage, Expression, IntoEnumIterator};
+
+mod stream;
 
 // Result::unwrap is not const, so do it like this
 macro_rules! uuid {
@@ -54,7 +57,10 @@ struct Bluetooth {
 
 async fn find_characteristics(
     session: &mut Signal<Option<bluer::Session>>,
-) -> color_eyre::Result<Bluetooth> {
+) -> color_eyre::Result<(
+    Bluetooth,
+    impl futures_util::Stream<Item = bluer::DeviceEvent>,
+)> {
     if session.read().is_none() {
         session.write().replace(bluer::Session::new().await?);
     }
@@ -66,6 +72,7 @@ async fn find_characteristics(
     tracing::info!("connecting to device...");
     device.connect().await?;
     tracing::info!("connected!");
+    let events = device.events().await?;
     let mut brightness = None;
     let mut display = None;
     for service in device.services().await? {
@@ -85,10 +92,13 @@ async fn find_characteristics(
     }
 
     match (brightness, display) {
-        (Some(brightness), Some(display)) => Ok(Bluetooth {
-            brightness,
-            display,
-        }),
+        (Some(brightness), Some(display)) => Ok((
+            Bluetooth {
+                brightness,
+                display,
+            },
+            events,
+        )),
         _ => Err(color_eyre::eyre::eyre!("characteristics not found")),
     }
 }
@@ -103,7 +113,7 @@ struct AppProps {
 impl AppProps {
     fn new() -> Self {
         Self {
-            conn: Signal::new(ConnectionState::Disconnected),
+            conn: Signal::new(ConnectionState::Connecting),
             brightness: Signal::new(visor_common::BRIGHTNESS_DEFAULT),
             session: Signal::new(None),
         }
@@ -120,6 +130,7 @@ enum BluetoothServiceSignal {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ConnectionState {
     Connected,
+    Connecting,
     Disconnected,
 }
 
@@ -156,41 +167,48 @@ async fn bluetooth_timeout_service_thingy(
 }
 
 async fn bluetooth_handling_service_thingy(
-    mut rx: UnboundedReceiver<BluetoothServiceSignal>,
+    rx: UnboundedReceiver<BluetoothServiceSignal>,
     mut props: AppProps,
 ) {
     let mut bluetooth = None;
-    while let Some(signal) = rx.next().await {
-        tracing::debug!("bluetooth service got signal: {signal:?}");
-        match signal {
-            BluetoothServiceSignal::StartScan => match find_characteristics(&mut props.session).await {
-                Ok(bt) => {
-                    if let Ok(b) = bt.brightness.read().await {
-                        if let Some(b) = b.get(0) {
-                            *props.brightness.write() = *b;
+
+    let mut stream = self::stream::StreamCombinator::new(rx);
+    while let Some(result) = stream.next().await {
+        tracing::debug!("bluetooth service result: {result:?}");
+        match result {
+            Either::Left(BluetoothServiceSignal::StartScan) => {
+                match find_characteristics(&mut props.session).await {
+                    Ok((bt, events)) => {
+                        if let Ok(b) = bt.brightness.read().await {
+                            if let Some(b) = b.get(0) {
+                                *props.brightness.write() = *b;
+                            }
                         }
+                        stream.set_events(events);
+                        bluetooth.replace(bt);
+                        *props.conn.write() = ConnectionState::Connected;
                     }
-                    bluetooth.replace(bt);
-                    *props.conn.write() = ConnectionState::Connected;
+                    Err(e) => {
+                        // TODO: display these errors somehow?
+                        tracing::error!("error connecting to bluetooth: {e:?}");
+                        *props.conn.write() = ConnectionState::Disconnected;
+                    }
                 }
-                Err(e) => {
-                    // TODO: handle this usefully
-                    tracing::error!("error connecting to bluetooth: {e:?}");
-                }
-            },
-            BluetoothServiceSignal::SetBrightness(b) => match &bluetooth {
+            }
+            Either::Left(BluetoothServiceSignal::SetBrightness(b)) => match &bluetooth {
                 None => {
                     tracing::warn!("app signal brightness sent without connection");
                 }
                 Some(bt) => {
                     if let Err(e) = bt.brightness.write(&[b]).await {
                         tracing::error!("error setting brightness: {e:?}");
+                        *props.conn.write() = ConnectionState::Disconnected;
                     } else {
                         tracing::trace!("bt brightness message sent");
                     }
                 }
             },
-            BluetoothServiceSignal::SetDisplay(disp) => match &bluetooth {
+            Either::Left(BluetoothServiceSignal::SetDisplay(disp)) => match &bluetooth {
                 None => {
                     tracing::warn!("app signal expression sent without connection");
                 }
@@ -198,11 +216,24 @@ async fn bluetooth_handling_service_thingy(
                     let message = disp.serialize();
                     if let Err(e) = bt.display.write(&message[..]).await {
                         tracing::error!("error setting display: {e:?}");
+                        *props.conn.write() = ConnectionState::Disconnected;
                     } else {
                         tracing::trace!("bt display message sent");
                     }
                 }
             },
+            Either::Right(event) => {
+                let DeviceEvent::PropertyChanged(prop) = event;
+                match prop {
+                    bluer::DeviceProperty::Connected(false) => {
+                        tracing::warn!("device disconnected");
+                        stream.clear_events_stream();
+                        bluetooth = None;
+                        *props.conn.write() = ConnectionState::Disconnected;
+                    }
+                    _ => (),
+                }
+            }
         }
     }
 }
@@ -226,9 +257,21 @@ fn app_root() -> Element {
         ConnectionState::Connected => {
             rsx! { input_rendering_stuff { } }
         }
-        ConnectionState::Disconnected => {
+        ConnectionState::Connecting => {
             bluetooth.send(BluetoothServiceSignal::StartScan);
             rsx! { "connecting..." }
+        }
+        ConnectionState::Disconnected => {
+            rsx! {
+                "disconnected"
+                button {
+                    onclick: move |_ev| {
+                        let mut props = props;
+                        *props.conn.write() = ConnectionState::Connecting;
+                    },
+                    "connect"
+                }
+            }
         }
     }
 }
