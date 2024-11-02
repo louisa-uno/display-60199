@@ -54,7 +54,7 @@ pub enum InternalAnimation {
         width: u8,
         speed: u8,
     },
-    Bubblesort(self::sort::Bubblesort),
+    Sort(self::sort::Sort),
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -98,7 +98,7 @@ impl<'d> Display<'d> {
                 speed: 40,
             },
             Animation::Wink => InternalAnimation::Wink,
-            Animation::Bubblesort => InternalAnimation::Bubblesort(self::sort::Bubblesort::new()),
+            Animation::Bubblesort => InternalAnimation::Sort(self::sort::Sort::new_bubble()),
         };
         self.current_display = CurrentDisplay::Animation(anim, 0);
     }
@@ -193,7 +193,7 @@ fn display_anim(
 
             Ok((None, Some(*speed as _)))
         }
-        (InternalAnimation::Bubblesort(state), _) => {
+        (InternalAnimation::Sort(state), _) => {
             let result = state.next();
             for (i, data) in state.data.iter().enumerate() {
                 Line::new(
@@ -209,14 +209,9 @@ fn display_anim(
                 .into_styled(PrimitiveStyle::with_stroke(PURPLE, 1))
                 .draw(driver)?;
             }
-            if result.is_none() {
-                Ok((
-                    Some(CurrentDisplay::Animation(
-                        InternalAnimation::Bubblesort(self::sort::Bubblesort::new()),
-                        0,
-                    )),
-                    Some(500),
-                ))
+            if result {
+                state.reshuffle();
+                Ok((None, Some(500)))
             } else {
                 Ok((None, Some(100)))
             }
