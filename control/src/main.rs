@@ -52,8 +52,14 @@ struct Bluetooth {
     display: bluer::gatt::remote::Characteristic,
 }
 
-async fn find_characteristics() -> color_eyre::Result<Bluetooth> {
-    let session = bluer::Session::new().await?;
+async fn find_characteristics(
+    session: &mut Signal<Option<bluer::Session>>,
+) -> color_eyre::Result<Bluetooth> {
+    if session.read().is_none() {
+        session.write().replace(bluer::Session::new().await?);
+    }
+    let session = session.read();
+    let session = session.as_ref().unwrap();
     let adapter = session.default_adapter().await?;
     tracing::info!("acquired adapter");
     let device = adapter.device(DEVICE_ADDRESS)?;
@@ -91,6 +97,7 @@ async fn find_characteristics() -> color_eyre::Result<Bluetooth> {
 struct AppProps {
     conn: Signal<ConnectionState>,
     brightness: Signal<u8>,
+    session: Signal<Option<bluer::Session>>,
 }
 
 impl AppProps {
@@ -98,6 +105,7 @@ impl AppProps {
         Self {
             conn: Signal::new(ConnectionState::Disconnected),
             brightness: Signal::new(visor_common::BRIGHTNESS_DEFAULT),
+            session: Signal::new(None),
         }
     }
 }
@@ -155,7 +163,7 @@ async fn bluetooth_handling_service_thingy(
     while let Some(signal) = rx.next().await {
         tracing::debug!("bluetooth service got signal: {signal:?}");
         match signal {
-            BluetoothServiceSignal::StartScan => match find_characteristics().await {
+            BluetoothServiceSignal::StartScan => match find_characteristics(&mut props.session).await {
                 Ok(bt) => {
                     if let Ok(b) = bt.brightness.read().await {
                         if let Some(b) = b.get(0) {
