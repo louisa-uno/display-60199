@@ -36,6 +36,7 @@ pub enum Animation {
     Awawawa,
     Wink,
     Bubblesort,
+    Quicksort,
 }
 
 #[derive(Debug, Clone)]

@@ -20,13 +20,22 @@ impl Sort {
         Self::new(Algo::Bubblesort(Bubblesort::new()))
     }
 
+    pub fn new_quick() -> Self {
+        Self::new(Algo::Quicksort(Quicksort::new()))
+    }
+
     pub fn reshuffle(&mut self) {
         shuffle_array(&mut self.data);
+        match &mut self.algo {
+            Algo::Bubblesort(s) => *s = Bubblesort::new(),
+            Algo::Quicksort(s) => *s = Quicksort::new(),
+        }
     }
 
     pub fn next(&mut self) -> bool {
         match &mut self.algo {
             Algo::Bubblesort(s) => s.next(&mut self.data),
+            Algo::Quicksort(s) => s.next(&mut self.data),
         }
     }
 }
@@ -34,6 +43,7 @@ impl Sort {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Algo {
     Bubblesort(Bubblesort),
+    Quicksort(Quicksort),
 }
 
 fn fill_array() -> SortData {
@@ -78,6 +88,98 @@ impl Bubblesort {
             // reset loop
             self.loop_index = 1;
             self.next(data)
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Quicksort {
+    Init,
+    Pivot {
+        pivot: u8,
+        index: usize,
+        pivot_index: usize,
+    },
+    Left {
+        sort: Box<Quicksort>,
+        pivot_index: usize,
+    },
+    Right {
+        sort: Box<Quicksort>,
+        pivot_index: usize,
+    },
+    Done,
+}
+
+impl Quicksort {
+    pub fn new() -> Self {
+        Self::Init
+    }
+
+    fn next(&mut self, data: &mut [u8]) -> bool {
+        match self {
+            Self::Init => {
+                if data.len() < 2 {
+                    *self = Self::Done;
+                    return true;
+                }
+                *self = Self::Pivot {
+                    pivot: *data.last().unwrap(),
+                    index: 0,
+                    pivot_index: 0,
+                };
+                self.next(data)
+            }
+            Self::Pivot {
+                pivot,
+                index,
+                pivot_index,
+            } => {
+                for i in *index..(data.len() - 1) {
+                    if data[i] <= *pivot {
+                        let needs_swap = data[i] != data[*pivot_index];
+                        if needs_swap {
+                            data.swap(i, *pivot_index);
+                        }
+                        *pivot_index += 1;
+                        if needs_swap {
+                            *index = i + 1;
+                            return false;
+                        }
+                    }
+                }
+
+                let pivot_index = *pivot_index;
+                *self = Self::Left {
+                    pivot_index,
+                    sort: Box::new(Quicksort::new()),
+                };
+
+                if data[pivot_index] != data[data.len() - 1] {
+                    data.swap(pivot_index, data.len() - 1);
+                    false
+                } else {
+                    self.next(data)
+                }
+            }
+            Self::Left { sort, pivot_index } => {
+                if !sort.next(&mut data[..*pivot_index]) {
+                    return false;
+                }
+                *self = Self::Right {
+                    pivot_index: *pivot_index,
+                    sort: Box::new(Quicksort::new()),
+                };
+                self.next(data)
+            }
+            Self::Right { sort, pivot_index } => {
+                if !sort.next(&mut data[*pivot_index + 1..]) {
+                    return false;
+                }
+                *self = Self::Done;
+                true
+            }
+            Self::Done => true,
         }
     }
 }

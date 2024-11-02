@@ -99,6 +99,7 @@ impl<'d> Display<'d> {
             },
             Animation::Wink => InternalAnimation::Wink,
             Animation::Bubblesort => InternalAnimation::Sort(self::sort::Sort::new_bubble()),
+            Animation::Quicksort => InternalAnimation::Sort(self::sort::Sort::new_quick()),
         };
         self.current_display = CurrentDisplay::Animation(anim, 0);
     }
