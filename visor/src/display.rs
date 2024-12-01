@@ -62,6 +62,7 @@ pub enum InternalAnimation {
 enum CurrentDisplay {
     Expression(Expression),
     Animation(InternalAnimation, u8),
+    Text(String),
 }
 
 pub struct Display<'d> {
@@ -105,6 +106,10 @@ impl<'d> Display<'d> {
         self.current_display = CurrentDisplay::Animation(anim, 0);
     }
 
+    pub fn text(&mut self, text: String) {
+        self.current_display = CurrentDisplay::Text(text);
+    }
+
     #[allow(dead_code)]
     pub fn scroll_text<S: Into<String>>(&mut self, line1: S, line2: S) {
         let line1 = line1.into();
@@ -136,6 +141,10 @@ impl<'d> Display<'d> {
                     self.current_display = next_state;
                 }
                 sleep
+            }
+            CurrentDisplay::Text(text) => {
+                display_text(&mut self.ws2812_driver, text)?;
+                None
             }
         };
         self.ws2812_driver.flush()?;
@@ -275,5 +284,10 @@ fn display_expr(driver: &mut LedMatrix, expr: Expression) -> Result<(), Ws2812Es
         Image::new(&crate::image::BLUSH, Point::new(11, 3)).draw(driver)?;
     }
 
+    Ok(())
+}
+
+fn display_text(driver: &mut LedMatrix, text: &str) -> Result<(), Ws2812Esp32RmtDriverError> {
+    Text::new(text, Point::new(2, 11), SMALL_TEXT).draw(driver)?;
     Ok(())
 }

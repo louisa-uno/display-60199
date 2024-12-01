@@ -43,6 +43,7 @@ pub enum Animation {
 pub enum DisplayMessage {
     Expression(Expression),
     Animation(Animation),
+    Text(String),
 }
 
 impl DisplayMessage {
@@ -50,6 +51,11 @@ impl DisplayMessage {
         match &self {
             Self::Expression(expr) => vec![0, *expr as _],
             Self::Animation(anim) => vec![1, *anim as _],
+            Self::Text(text) => {
+                let mut result = vec![2];
+                result.extend(text.as_bytes());
+                result
+            },
         }
     }
 
@@ -63,6 +69,10 @@ impl DisplayMessage {
                 .get(1)
                 .and_then(|b| Animation::from_repr(*b))
                 .map(Self::Animation),
+            Some(2) => data
+                .split_at_checked(1)
+                .and_then(|(_, b)| String::from_utf8(b.to_vec()).ok())
+                .map(Self::Text),
             Some(_) | None => None,
         }
     }
