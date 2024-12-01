@@ -39,11 +39,19 @@ pub enum Animation {
     Quicksort,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, FromRepr, IntoStaticStr)]
+#[repr(u8)]
+#[strum(serialize_all = "snake_case")]
+pub enum TextDecoration {
+    Standard,
+    Scary,
+}
+
 #[derive(Debug, Clone)]
 pub enum DisplayMessage {
     Expression(Expression),
     Animation(Animation),
-    Text(String),
+    Text(TextDecoration, String),
 }
 
 impl DisplayMessage {
@@ -51,8 +59,8 @@ impl DisplayMessage {
         match &self {
             Self::Expression(expr) => vec![0, *expr as _],
             Self::Animation(anim) => vec![1, *anim as _],
-            Self::Text(text) => {
-                let mut result = vec![2];
+            Self::Text(deco, text) => {
+                let mut result = vec![2, *deco as _];
                 result.extend(text.as_bytes());
                 result
             },
@@ -69,10 +77,11 @@ impl DisplayMessage {
                 .get(1)
                 .and_then(|b| Animation::from_repr(*b))
                 .map(Self::Animation),
-            Some(2) => data
-                .split_at_checked(1)
-                .and_then(|(_, b)| String::from_utf8(b.to_vec()).ok())
-                .map(Self::Text),
+            Some(2) => {
+                let decoration = data.get(1).and_then(|b| TextDecoration::from_repr(*b))?;
+                let text = data.split_at_checked(2).and_then(|(_, b)| String::from_utf8(b.to_vec()).ok())?;
+                Some(Self::Text(decoration, text))
+            },
             Some(_) | None => None,
         }
     }

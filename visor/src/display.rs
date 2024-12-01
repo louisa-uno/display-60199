@@ -4,10 +4,10 @@ use embedded_graphics::{
     pixelcolor::Rgb888,
     prelude::*,
     primitives::{Line, PrimitiveStyle},
-    text::{renderer::TextRenderer, Text},
+    text::{renderer::TextRenderer, Baseline, Text},
 };
 use esp_idf_hal::{gpio::OutputPin, peripheral::Peripheral, rmt::RmtChannel};
-use visor_common::{Animation, Expression};
+use visor_common::{Animation, Expression, TextDecoration};
 use ws2812_esp32_rmt_driver::Ws2812Esp32RmtDriverError;
 
 mod sort;
@@ -43,6 +43,8 @@ pub const RED: Rgb888 = Rgb888::RED;
 pub const SMALL_TEXT: MonoTextStyle<Rgb888> =
     MonoTextStyle::new(&embedded_graphics::mono_font::ascii::FONT_5X7, GREEN);
 pub const BIG_TEXT: MonoTextStyle<Rgb888> =
+    MonoTextStyle::new(&embedded_graphics::mono_font::ascii::FONT_6X13, GREEN);
+pub const BIG_SCARY_TEXT: MonoTextStyle<Rgb888> =
     MonoTextStyle::new(&embedded_graphics::mono_font::ascii::FONT_6X13, RED);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,11 +60,12 @@ pub enum InternalAnimation {
     Sort(self::sort::Sort),
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 enum CurrentDisplay {
     Expression(Expression),
     Animation(InternalAnimation, u8),
-    Text(String),
+    Text(MonoTextStyle<'static, Rgb888>, String),
+    TextTwoLines(MonoTextStyle<'static, Rgb888>, String, String),
 }
 
 pub struct Display<'d> {
@@ -106,26 +109,50 @@ impl<'d> Display<'d> {
         self.current_display = CurrentDisplay::Animation(anim, 0);
     }
 
-    pub fn text(&mut self, text: String) {
-        self.current_display = CurrentDisplay::Text(text);
+    pub fn optimize_text(&self, text: String) -> CurrentDisplay {
+        let screen_size = self.ws2812_driver.size();
+
+        // Try one line of big text.
+        let big_text_size = measure_text_dimensions(&BIG_TEXT, &text);
+        if big_text_size.width <= screen_size.width && big_text_size.height <= screen_size.height {
+            return CurrentDisplay::Text(BIG_TEXT, text);
+        }
+
+        // Try one line of small text.
+        let small_text_size = measure_text_dimensions(&SMALL_TEXT, &text);
+        if small_text_size.width <= screen_size.width && small_text_size.height <= screen_size.height {
+            return CurrentDisplay::Text(SMALL_TEXT, text);
+        }
+
+        // Try two lines of small text.
+        let middle = text.floor_char_boundary(count / 2);
+        let (start, end) = text.split_at(middle);
+        // TODO: make them scroll?
+        return CurrentDisplay::TextTwoLines(SMALL_TEXT, start, end);
     }
 
-    #[allow(dead_code)]
-    pub fn scroll_text<S: Into<String>>(&mut self, line1: S, line2: S) {
+    pub fn text(&mut self, deco: TextDecoration, text: String) {
+        self.current_display = match deco {
+            TextDecoration::Standard => self.optimize_text(text),
+            TextDecoration::Scary => CurrentDisplay::Text(BIG_SCARY_TEXT, text),
+        }
+    }
+
+    pub fn scroll_text<S: Into<String>>(&mut self, line1: S, line2: S, speed: u8) -> CurrentDisplay {
         let line1 = line1.into();
         let line2 = line2.into();
         let width = measure_text_width(&SMALL_TEXT, &line1)
             .max(measure_text_width(&SMALL_TEXT, &line2))
             + SMALL_TEXT.font.character_size.width * 3;
-        self.current_display = CurrentDisplay::Animation(
+        CurrentDisplay::Animation(
             InternalAnimation::ScrollText {
                 line1,
                 line2,
                 width: width as _,
-                speed: 100,
+                speed: speed,
             },
             0,
-        );
+        )
     }
 
     pub fn render(&mut self) -> Result<Option<u64>, Ws2812Esp32RmtDriverError> {
@@ -142,8 +169,12 @@ impl<'d> Display<'d> {
                 }
                 sleep
             }
-            CurrentDisplay::Text(text) => {
-                display_text(&mut self.ws2812_driver, text)?;
+            CurrentDisplay::Text(font, text) => {
+                display_text(&mut self.ws2812_driver, text, *font)?;
+                None
+            }
+            CurrentDisplay::TextTwoLines(font, top_text, bottom_text) => {
+                display_text_two_lines(&mut self.ws2812_driver, top_text, bottom_text, *font)?;
                 None
             }
         };
@@ -152,7 +183,7 @@ impl<'d> Display<'d> {
     }
 }
 
-fn measure_text_width(font: &MonoTextStyle<Rgb888>, text: &str) -> u32 {
+fn measure_text_dimensions<T: TextRenderer>(font: &T, text: &str) -> Size {
     font.measure_string(
         text,
         Point::zero(),
@@ -160,7 +191,10 @@ fn measure_text_width(font: &MonoTextStyle<Rgb888>, text: &str) -> u32 {
     )
     .bounding_box
     .size
-    .width
+}
+
+fn measure_text_width<T: TextRenderer>(font: &T, text: &str) -> u32 {
+    measure_text_dimensions(font, text).width
 }
 
 fn display_anim(
@@ -253,7 +287,7 @@ fn display_expr(driver: &mut LedMatrix, expr: Expression) -> Result<(), Ws2812Es
             Image::new(&crate::image::EYE_W, Point::new(20, 6)).draw(driver)?;
         }
         Expression::Error => {
-            Text::new("ERROR", Point::new(2, 11), BIG_TEXT).draw(driver)?;
+            Text::new("ERROR", Point::new(2, 11), BIG_SCARY_TEXT).draw(driver)?;
         }
         Expression::Solver => {
             Image::new(&crate::image::EYE_OPEN, Point::new(5, 3)).draw(driver)?;
@@ -287,7 +321,26 @@ fn display_expr(driver: &mut LedMatrix, expr: Expression) -> Result<(), Ws2812Es
     Ok(())
 }
 
-fn display_text(driver: &mut LedMatrix, text: &str) -> Result<(), Ws2812Esp32RmtDriverError> {
-    Text::new(text, Point::new(2, 11), SMALL_TEXT).draw(driver)?;
+/// Find a point so the text fits nicely in the given screen size.
+fn center_point<T: TextRenderer>(screen_size: &Size, text: &str, font: &T) -> Point {
+    let text_size = measure_text_dimensions(font, text);
+    if text_size.width > screen_size.width || text_size.height > screen_size.height {
+        // Prefer to overflow the text to the bottom right.
+        Point::new(0, 0)
+    } else {
+        Point::new(((screen_size.width - text_size.width) / 2) as i32, ((screen_size.height - text_size.height) / 2) as i32)
+    }
+}
+
+fn display_text<T: TextRenderer<Color = Rgb888>>(driver: &mut LedMatrix, text: &str, font: T) -> Result<(), Ws2812Esp32RmtDriverError> {
+    Text::with_baseline(text, center_point(&driver.size(), text, &font), font, Baseline::Top).draw(driver)?;
+    Ok(())
+}
+
+fn display_text_two_lines<T: TextRenderer<Color = Rgb888>>(driver: &mut LedMatrix, top_text: &str, bottom_text: &str, font: T) -> Result<(), Ws2812Esp32RmtDriverError> {
+    let mut half_size = driver.size();
+    half_size.height /= 2;
+    Text::with_baseline(text, center_point(&half_size, text, &font), font, Baseline::Top).draw(driver)?;
+    Text::with_baseline(text, center_point(&half_size, text, &font) + Point::new(0, half_size.height), font, Baseline::Top).draw(driver)?;
     Ok(())
 }

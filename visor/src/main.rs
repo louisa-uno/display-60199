@@ -1,5 +1,5 @@
 use visor_common::{
-    DisplayMessage, Expression, BRIGHTNESS_DEFAULT, BRIGHTNESS_MAX, BRIGHTNESS_MIN,
+    DisplayMessage, TextDecoration, BRIGHTNESS_DEFAULT, BRIGHTNESS_MAX, BRIGHTNESS_MIN,
 };
 
 use self::{ble::*, display::*};
@@ -24,7 +24,7 @@ fn main() {
     let rmt = peripherals.rmt.channel0;
     let mut display = Display::new(rmt, led_pin).unwrap();
     display.set_brightness(BRIGHTNESS_DEFAULT);
-    display.text("beep!".to_owned());
+    display.text(TextDecoration::Standard, "beep!".to_owned());
     log::info!("acquired ws2812 driver");
 
     let mut time = std::time::Instant::now();
@@ -38,7 +38,7 @@ fn main() {
                 BtMessage::SetDisplay(d) => match d {
                     DisplayMessage::Expression(expr) => display.expression(expr),
                     DisplayMessage::Animation(anim) => display.animation(anim),
-                    DisplayMessage::Text(text) => display.text(text),
+                    DisplayMessage::Text(deco, text) => display.text(deco, text),
                 },
             }
         }
