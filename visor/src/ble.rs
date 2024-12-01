@@ -4,7 +4,7 @@ use esp32_nimble::{
 };
 use visor_common::{DisplayMessage, BRIGHTNESS_DEFAULT};
 
-const DEVICE_NAME: &str = "440729 visor";
+const DEVICE_NAME: &str = "44023 visor";
 const ADVERTISING_DURATION: i32 = 30_000; // milliseconds
 
 type CharacteristicMutex = std::sync::Arc<esp32_nimble::utilities::mutex::Mutex<BLECharacteristic>>;
@@ -37,14 +37,16 @@ impl Bluetooth {
         ble_device
             .security()
             .set_auth(AuthReq::all())
-            .set_passkey(440729)
+            .set_passkey(44203)
             .set_io_cap(SecurityIOCap::DisplayOnly)
             .resolve_rpa();
         // set advertising data
         let ble_advertising = ble_device.get_advertising();
         ble_advertising
             .lock()
-            .set_data(BLEAdvertisementData::new().name(DEVICE_NAME))?;
+            .set_data(BLEAdvertisementData::new()
+                .name(DEVICE_NAME)
+                .add_service_uuid(uuid128!(visor_common::BLE_UUID_VISOR_SERIVCE)))?;
 
         // init server callbacks
         let ble_server = ble_device.get_server();

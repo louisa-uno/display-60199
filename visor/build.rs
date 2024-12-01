@@ -43,7 +43,7 @@ fn main() {
                         out_line.push_str("0x00, 0x00, 0x00, ");
                     }
                     b'#' => {
-                        out_line.push_str("0x44, 0x07, 0x29, ");
+                        out_line.push_str("0x04, 0x42, 0x03, ");
                     }
                     _ => panic!("invalid char '{}'", char),
                 }

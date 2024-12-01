@@ -36,11 +36,12 @@ impl ws2812_esp32_rmt_driver::lib_embedded_graphics::LedPixelShape for ThatFucki
     }
 }
 
+pub const GREEN: Rgb888 = Rgb888::new(0x04, 0x42, 0x03);
 pub const PURPLE: Rgb888 = Rgb888::new(0x44, 0x07, 0x29);
 pub const RED: Rgb888 = Rgb888::RED;
 
 pub const SMALL_TEXT: MonoTextStyle<Rgb888> =
-    MonoTextStyle::new(&embedded_graphics::mono_font::ascii::FONT_5X7, PURPLE);
+    MonoTextStyle::new(&embedded_graphics::mono_font::ascii::FONT_5X7, GREEN);
 pub const BIG_TEXT: MonoTextStyle<Rgb888> =
     MonoTextStyle::new(&embedded_graphics::mono_font::ascii::FONT_6X13, RED);
 
@@ -201,13 +202,13 @@ fn display_anim(
                     Point::new(16 + (i as i32), 15),
                     Point::new(16 + (i as i32), 15 - (*data as i32)),
                 )
-                .into_styled(PrimitiveStyle::with_stroke(PURPLE, 1))
+                .into_styled(PrimitiveStyle::with_stroke(GREEN, 1))
                 .draw(driver)?;
                 Line::new(
                     Point::new(15 - (i as i32), 15),
                     Point::new(15 - (i as i32), 15 - (*data as i32)),
                 )
-                .into_styled(PrimitiveStyle::with_stroke(PURPLE, 1))
+                .into_styled(PrimitiveStyle::with_stroke(GREEN, 1))
                 .draw(driver)?;
             }
             if result {
