@@ -52,6 +52,11 @@ pub const BIG_SCARY_TEXT: MonoTextStyle<Rgb888> =
 pub enum InternalAnimation {
     Wink,
     ScrollText {
+        line: String,
+        width: u8,
+        speed: u8,
+    },
+    ScrollTwoLines {
         line1: String,
         line2: String,
         width: u8,
@@ -96,7 +101,7 @@ impl<'d> Display<'d> {
 
     pub fn animation(&mut self, animation: Animation) {
         let anim = match animation {
-            Animation::Awawawa => InternalAnimation::ScrollText {
+            Animation::Awawawa => InternalAnimation::ScrollTwoLines {
                 line1: "awawawaw".into(),
                 line2: "wawawawa".into(),
                 width: 40,
@@ -109,26 +114,29 @@ impl<'d> Display<'d> {
         self.current_display = CurrentDisplay::Animation(anim, 0);
     }
 
-    pub fn optimize_text(&self, text: String) -> CurrentDisplay {
+    fn fits_on_screen<T : TextRenderer>(&self, font: &T, text: &str) -> bool {
         let screen_size = self.ws2812_driver.size();
+        let text_size = measure_text_dimensions(font, text);
+        log::info!("screen size: {screen_size}, text size: {text_size}");
+        return text_size.width <= screen_size.width && text_size.height <= screen_size.height;
+    }
 
-        // Try one line of big text.
-        let big_text_size = measure_text_dimensions(&BIG_TEXT, &text);
-        if big_text_size.width <= screen_size.width && big_text_size.height <= screen_size.height {
+    fn optimize_text(&mut self, text: String) -> CurrentDisplay {
+        if self.fits_on_screen(&BIG_TEXT, &text) {
             return CurrentDisplay::Text(BIG_TEXT, text);
         }
-
-        // Try one line of small text.
-        let small_text_size = measure_text_dimensions(&SMALL_TEXT, &text);
-        if small_text_size.width <= screen_size.width && small_text_size.height <= screen_size.height {
+        if self.fits_on_screen(&SMALL_TEXT, &text) {
             return CurrentDisplay::Text(SMALL_TEXT, text);
         }
-
+        //
         // Try two lines of small text.
-        let middle = text.floor_char_boundary(count / 2);
-        let (start, end) = text.split_at(middle);
-        // TODO: make them scroll?
-        return CurrentDisplay::TextTwoLines(SMALL_TEXT, start, end);
+        let middle = text.floor_char_boundary(text.chars().count() / 2);
+        let (top_text, bottom_text) = text.split_at(middle);
+        if self.fits_on_screen(&SMALL_TEXT, top_text) && self.fits_on_screen(&SMALL_TEXT, bottom_text) {
+            return CurrentDisplay::TextTwoLines(SMALL_TEXT, top_text.to_string(), bottom_text.to_string());
+        }
+
+        self.scroll_text(text, 100)
     }
 
     pub fn text(&mut self, deco: TextDecoration, text: String) {
@@ -138,16 +146,13 @@ impl<'d> Display<'d> {
         }
     }
 
-    pub fn scroll_text<S: Into<String>>(&mut self, line1: S, line2: S, speed: u8) -> CurrentDisplay {
-        let line1 = line1.into();
-        let line2 = line2.into();
-        let width = measure_text_width(&SMALL_TEXT, &line1)
-            .max(measure_text_width(&SMALL_TEXT, &line2))
+    pub fn scroll_text<S: Into<String>>(&mut self, line: S, speed: u8) -> CurrentDisplay {
+        let line = line.into();
+        let width = measure_text_width(&SMALL_TEXT, &line)
             + SMALL_TEXT.font.character_size.width * 3;
         CurrentDisplay::Animation(
             InternalAnimation::ScrollText {
-                line1,
-                line2,
+                line,
                 width: width as _,
                 speed: speed,
             },
@@ -215,6 +220,27 @@ fn display_anim(
         (InternalAnimation::Wink, _) => unreachable!(),
         (
             InternalAnimation::ScrollText {
+                line,
+                width,
+                speed,
+            },
+            offset,
+        ) => {
+            let text = Text::new(&line, Point::new(0, 10), SMALL_TEXT);
+            let mut target = driver.translated(Point::new(offset as i32, 0));
+            text.draw(&mut target)?;
+            let mut target = driver.translated(Point::new((offset as i32) - (*width as i32), 0));
+            text.draw(&mut target)?;
+
+            if offset == 0 {
+                *state = *width;
+            }
+            *state -= 1;
+
+            Ok((None, Some(*speed as _)))
+        }
+        (
+            InternalAnimation::ScrollTwoLines {
                 line1,
                 line2,
                 width,
@@ -337,10 +363,10 @@ fn display_text<T: TextRenderer<Color = Rgb888>>(driver: &mut LedMatrix, text: &
     Ok(())
 }
 
-fn display_text_two_lines<T: TextRenderer<Color = Rgb888>>(driver: &mut LedMatrix, top_text: &str, bottom_text: &str, font: T) -> Result<(), Ws2812Esp32RmtDriverError> {
+fn display_text_two_lines<T: TextRenderer<Color = Rgb888> + Clone>(driver: &mut LedMatrix, top_text: &str, bottom_text: &str, font: T) -> Result<(), Ws2812Esp32RmtDriverError> {
     let mut half_size = driver.size();
     half_size.height /= 2;
-    Text::with_baseline(text, center_point(&half_size, text, &font), font, Baseline::Top).draw(driver)?;
-    Text::with_baseline(text, center_point(&half_size, text, &font) + Point::new(0, half_size.height), font, Baseline::Top).draw(driver)?;
+    Text::with_baseline(top_text, center_point(&half_size, top_text, &font), font.clone(), Baseline::Top).draw(driver)?;
+    Text::with_baseline(bottom_text, center_point(&half_size, bottom_text, &font) + Point::new(0, half_size.height as i32), font, Baseline::Top).draw(driver)?;
     Ok(())
 }

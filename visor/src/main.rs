@@ -1,3 +1,5 @@
+#![feature(round_char_boundary)]
+
 use visor_common::{
     DisplayMessage, TextDecoration, BRIGHTNESS_DEFAULT, BRIGHTNESS_MAX, BRIGHTNESS_MIN,
 };
