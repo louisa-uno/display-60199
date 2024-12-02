@@ -268,14 +268,14 @@ fn display_anim(
             let result = state.next();
             for (i, data) in state.data.iter().enumerate() {
                 Line::new(
-                    Point::new(16 + (i as i32), 15),
-                    Point::new(16 + (i as i32), 15 - (*data as i32)),
+                    Point::new(31 - (i as i32), 15),
+                    Point::new(31 - (i as i32), 15 - (*data as i32)),
                 )
                 .into_styled(PrimitiveStyle::with_stroke(GREEN, 1))
                 .draw(driver)?;
                 Line::new(
-                    Point::new(15 - (i as i32), 15),
-                    Point::new(15 - (i as i32), 15 - (*data as i32)),
+                    Point::new(0 + (i as i32), 15),
+                    Point::new(0 + (i as i32), 15 - (*data as i32)),
                 )
                 .into_styled(PrimitiveStyle::with_stroke(GREEN, 1))
                 .draw(driver)?;
@@ -338,6 +338,12 @@ fn display_expr(driver: &mut LedMatrix, expr: Expression) -> Result<(), Ws2812Es
         Expression::Happy => {
             Image::new(&crate::image::EYE_HAPPY, Point::new(5, 5)).draw(driver)?;
             Image::new(&crate::image::EYE_HAPPY, Point::new(20, 5)).draw(driver)?;
+        }
+        Expression::Dollcode44203 => {
+            Image::new(&crate::image::DOLLCODE, Point::new(1, 4)).draw(driver)?;
+        }
+        Expression::Carbo => {
+            Image::new(&crate::image::CARBO, Point::new(8, 1)).draw(driver)?;
         }
     }
     if matches!(expr, Expression::Blush) {

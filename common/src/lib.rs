@@ -27,6 +27,8 @@ pub enum Expression {
     Eepy,
     W,
     Error,
+    Dollcode44203,
+    Carbo,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, FromRepr, IntoStaticStr)]
