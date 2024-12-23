@@ -1,13 +1,13 @@
 use embedded_graphics::{
-    image::Image,
+    image::{ImageRaw},
     mono_font::MonoTextStyle,
-    pixelcolor::Rgb888,
+    pixelcolor::{BinaryColor, Rgb888},
     prelude::*,
-    primitives::{Line, PrimitiveStyle},
+    primitives::{Line, PrimitiveStyle, Rectangle},
     text::{renderer::TextRenderer, Baseline, Text},
 };
 use esp_idf_hal::{gpio::OutputPin, peripheral::Peripheral, rmt::RmtChannel};
-use visor_common::{Animation, Expression, TextDecoration};
+use visor_common::{Animation, ColorizerSelection, Expression, TextDecoration};
 use ws2812_esp32_rmt_driver::Ws2812Esp32RmtDriverError;
 
 mod sort;
@@ -36,16 +36,181 @@ impl ws2812_esp32_rmt_driver::lib_embedded_graphics::LedPixelShape for ThatFucki
     }
 }
 
+/// A `Colorizer` turns binary color images into full color images.
+pub trait Colorizer {
+    type Color;
+
+    fn map(&self, p: Pixel<BinaryColor>) -> Self::Color;
+}
+
+/// Draw target for `ColoredBitmap`, used to implement `Drawable` by redirecting the display.
+#[derive(Debug)]
+struct ColoredBitmapTarget<'a, C, D> {
+    colorizer: C,
+    target: &'a mut D,
+}
+
+impl<'a, C, D> Dimensions for ColoredBitmapTarget<'a, C, D>
+where
+    D: DrawTarget,
+{
+    fn bounding_box(&self) -> Rectangle { self.target.bounding_box() }
+}
+
+impl<'a, C, D> DrawTarget for ColoredBitmapTarget<'a, C, D>
+where
+    D: DrawTarget<Color = <C as Colorizer>::Color>,
+    C: Colorizer, <C as Colorizer>::Color: PixelColor,
+{
+    type Color = BinaryColor;
+    type Error = <D as DrawTarget>::Error;
+
+    fn draw_iter<I: IntoIterator<Item = Pixel<BinaryColor>>>(&mut self, iter: I) ->
+        Result<(), <D as DrawTarget>::Error>
+    {
+        self.target.draw_iter(iter.into_iter().map(|px| Pixel(px.0, self.colorizer.map(px))))
+    }
+}
+
+/// This wraps one-bit `Drawable`s by assigning them a color when we draw them.
+#[derive(Debug, Clone, Copy)]
+struct ColoredDrawable<'a, D, C> {
+    drawable: &'a D,
+    colorizer: C,
+}
+
+impl<'a, D, C> ColoredDrawable<'a, D, C> {
+    /// Creates a new `ColoredDrawable`.
+    pub const fn new(drawable: &'a D, colorizer: C) -> Self {
+        Self {
+            drawable,
+            colorizer,
+        }
+    }
+}
+
+impl<'a, D, C> Drawable for ColoredDrawable<'a, D, C>
+where
+    D: Drawable<Color = BinaryColor>,
+    C: Colorizer + Clone, <C as Colorizer>::Color: PixelColor,
+{
+    type Color = C::Color;
+    type Output = D::Output;
+
+    fn draw<Display>(&self, display: &mut Display) -> Result<Self::Output, Display::Error>
+    where
+        Display: DrawTarget<Color = Self::Color>,
+    {
+        self.drawable
+            .draw(&mut ColoredBitmapTarget { colorizer: self.colorizer.clone(), target: display })
+    }
+}
+
+/// One-bit image that can be assigned a color.
+#[derive(Debug, Clone, Copy)]
+struct ColoredBitmap<'a, T, C> {
+    bitmap_drawable: &'a T,
+    colorizer: C,
+    offset: Point,
+}
+
+impl<'a, T, C> ColoredBitmap<'a, T, C> {
+    /// Creates a new `ColoredBitmap`.
+    pub const fn new(bitmap_drawable: &'a T, colorizer: C, offset: Point) -> Self {
+        Self {
+            bitmap_drawable,
+            colorizer,
+            offset,
+        }
+    }
+}
+
+impl<'a, T, C> Drawable for ColoredBitmap<'a, T, C>
+where
+    T: ImageDrawable<Color = BinaryColor>,
+    C: Colorizer + Clone, <C as Colorizer>::Color: PixelColor,
+{
+    type Color = C::Color;
+    type Output = ();
+
+    fn draw<D>(&self, display: &mut D) -> Result<Self::Output, D::Error>
+    where
+        D: DrawTarget<Color = Self::Color>,
+    {
+        self.bitmap_drawable
+            .draw(&mut ColoredBitmapTarget { colorizer: self.colorizer.clone(), target: &mut display.translated(self.offset) })
+    }
+}
+
+#[derive(Clone)]
+struct MapColorizer<C, F>
+where
+    F: Fn(Pixel<BinaryColor>) -> C,
+{
+    map: F,
+}
+
+impl<C, F> Colorizer for MapColorizer<C, F>
+where
+    C: PixelColor,
+    F: Fn(Pixel<BinaryColor>) -> C,
+{
+    type Color = C;
+
+    fn map(&self, pixel: Pixel<BinaryColor>) -> C {
+        (self.map)(pixel)
+    }
+}
+
+pub const BLACK: Rgb888 = Rgb888::BLACK;
 pub const GREEN: Rgb888 = Rgb888::new(0x04, 0x42, 0x03);
 pub const PURPLE: Rgb888 = Rgb888::new(0x44, 0x07, 0x29);
 pub const RED: Rgb888 = Rgb888::RED;
 
-pub const SMALL_TEXT: MonoTextStyle<Rgb888> =
-    MonoTextStyle::new(&embedded_graphics::mono_font::ascii::FONT_5X7, GREEN);
-pub const BIG_TEXT: MonoTextStyle<Rgb888> =
-    MonoTextStyle::new(&embedded_graphics::mono_font::ascii::FONT_6X13, GREEN);
-pub const BIG_SCARY_TEXT: MonoTextStyle<Rgb888> =
-    MonoTextStyle::new(&embedded_graphics::mono_font::ascii::FONT_6X13, RED);
+/// Colorizer that maps each on or off pixel to each respective color.
+pub fn colorize_const<C>(on: C, off: C) -> impl Colorizer<Color = C> + Clone
+where
+    C: PixelColor,
+{
+    MapColorizer { map: move |px| if px.1.is_on() { on } else { off } }
+}
+
+pub const RAINBOW_COLORS: [Rgb888; 6] = [
+    Rgb888::new(0xff, 0x00, 0x00),
+    Rgb888::new(0xff, 0x8e, 0x00),
+    Rgb888::new(0xff, 0xff, 0x00),
+    Rgb888::new(0x00, 0x8e, 0x00),
+    Rgb888::new(0x40, 0x00, 0x98),
+    Rgb888::new(0x8e, 0x00, 0x8e),
+];
+/// Colorizer that maps each on or off pixel to each respective color.
+pub const fn colorize_rainbow() -> impl Colorizer<Color = Rgb888> + Clone {
+    MapColorizer { map: move |px|
+        if px.1.is_on() {
+            RAINBOW_COLORS[((px.0.x + px.0.y) as usize) % RAINBOW_COLORS.len()]
+        } else {
+            BLACK
+        }
+    }
+}
+
+impl Colorizer for ColorizerSelection {
+    type Color = Rgb888;
+
+    fn map(&self, pixel: Pixel<BinaryColor>) -> Self::Color {
+         match self {
+            ColorizerSelection::Green => colorize_const(GREEN, BLACK).map(pixel),
+            ColorizerSelection::Purple => colorize_const(PURPLE, BLACK).map(pixel),
+            ColorizerSelection::Red => colorize_const(RED, BLACK).map(pixel),
+            ColorizerSelection::Rainbow => colorize_rainbow().map(pixel),
+        }
+    }
+}
+
+pub const SMALL_TEXT: MonoTextStyle<BinaryColor> =
+    MonoTextStyle::new(&embedded_graphics::mono_font::ascii::FONT_5X7, BinaryColor::On);
+pub const BIG_TEXT: MonoTextStyle<BinaryColor> =
+    MonoTextStyle::new(&embedded_graphics::mono_font::ascii::FONT_6X13, BinaryColor::On);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(dead_code)]
@@ -69,13 +234,14 @@ pub enum InternalAnimation {
 enum CurrentDisplay {
     Expression(Expression),
     Animation(InternalAnimation, u8),
-    Text(MonoTextStyle<'static, Rgb888>, String),
-    TextTwoLines(MonoTextStyle<'static, Rgb888>, String, String),
+    Text(MonoTextStyle<'static, BinaryColor>, String),
+    TextTwoLines(MonoTextStyle<'static, BinaryColor>, String, String),
 }
 
 pub struct Display<'d> {
     ws2812_driver: LedMatrix<'d>,
     current_display: CurrentDisplay,
+    colorizer: ColorizerSelection,
 }
 
 impl<'d> Display<'d> {
@@ -88,6 +254,7 @@ impl<'d> Display<'d> {
         Ok(Self {
             ws2812_driver: ws2812,
             current_display: CurrentDisplay::Expression(Expression::EyesOpen),
+            colorizer: ColorizerSelection::Rainbow,
         })
     }
 
@@ -97,6 +264,10 @@ impl<'d> Display<'d> {
 
     pub fn expression(&mut self, expression: Expression) {
         self.current_display = CurrentDisplay::Expression(expression);
+    }
+
+    pub fn color(&mut self, color: ColorizerSelection) {
+        self.colorizer = color;
     }
 
     pub fn animation(&mut self, animation: Animation) {
@@ -142,7 +313,6 @@ impl<'d> Display<'d> {
     pub fn text(&mut self, deco: TextDecoration, text: String) {
         self.current_display = match deco {
             TextDecoration::Standard => self.optimize_text(text),
-            TextDecoration::Scary => CurrentDisplay::Text(BIG_SCARY_TEXT, text),
         }
     }
 
@@ -164,22 +334,22 @@ impl<'d> Display<'d> {
         self.ws2812_driver.clear_with_black()?;
         let sleep = match &mut self.current_display {
             CurrentDisplay::Expression(expr) => {
-                display_expr(&mut self.ws2812_driver, *expr)?;
+                display_expr(&mut self.ws2812_driver, *expr, self.colorizer)?;
                 None
             }
             CurrentDisplay::Animation(anim, state) => {
-                let (next_state, sleep) = display_anim(&mut self.ws2812_driver, anim, state)?;
+                let (next_state, sleep) = display_anim(&mut self.ws2812_driver, anim, state, self.colorizer)?;
                 if let Some(next_state) = next_state {
                     self.current_display = next_state;
                 }
                 sleep
             }
             CurrentDisplay::Text(font, text) => {
-                display_text(&mut self.ws2812_driver, text, *font)?;
+                display_text(&mut self.ws2812_driver, text, *font, self.colorizer)?;
                 None
             }
             CurrentDisplay::TextTwoLines(font, top_text, bottom_text) => {
-                display_text_two_lines(&mut self.ws2812_driver, top_text, bottom_text, *font)?;
+                display_text_two_lines(&mut self.ws2812_driver, top_text, bottom_text, *font, self.colorizer)?;
                 None
             }
         };
@@ -202,19 +372,20 @@ fn measure_text_width<T: TextRenderer>(font: &T, text: &str) -> u32 {
     measure_text_dimensions(font, text).width
 }
 
-fn display_anim(
+fn display_anim<C : Colorizer<Color = Rgb888> + Clone>(
     driver: &mut LedMatrix,
     anim: &mut InternalAnimation,
     state: &mut u8,
+    color: C,
 ) -> Result<(Option<CurrentDisplay>, Option<u64>), Ws2812Esp32RmtDriverError> {
     match (anim, *state) {
         (InternalAnimation::Wink, 0) => {
-            display_expr(driver, Expression::Wink)?;
+            display_expr(driver, Expression::Wink, color)?;
             *state = 1;
             Ok((None, Some(180)))
         }
         (InternalAnimation::Wink, 1) => {
-            display_expr(driver, Expression::EyesOpen)?;
+            display_expr(driver, Expression::EyesOpen, color)?;
             Ok((Some(CurrentDisplay::Expression(Expression::EyesOpen)), None))
         }
         (InternalAnimation::Wink, _) => unreachable!(),
@@ -228,9 +399,9 @@ fn display_anim(
         ) => {
             let text = Text::new(&line, Point::new(0, 10), SMALL_TEXT);
             let mut target = driver.translated(Point::new(offset as i32, 0));
-            text.draw(&mut target)?;
+            colorized(color.clone(), &text).draw(&mut target)?;
             let mut target = driver.translated(Point::new((offset as i32) - (*width as i32), 0));
-            text.draw(&mut target)?;
+            colorized(color, &text).draw(&mut target)?;
 
             if offset == 0 {
                 *state = *width;
@@ -251,11 +422,11 @@ fn display_anim(
             let text1 = Text::new(&line1, Point::new(0, 6), SMALL_TEXT);
             let text2 = Text::new(&line2, Point::new(0, 14), SMALL_TEXT);
             let mut target = driver.translated(Point::new(offset as i32, 0));
-            text1.draw(&mut target)?;
-            text2.draw(&mut target)?;
+            colorized(color.clone(), &text1).draw(&mut target)?;
+            colorized(color.clone(), &text2).draw(&mut target)?;
             let mut target = driver.translated(Point::new((offset as i32) - (*width as i32), 0));
-            text1.draw(&mut target)?;
-            text2.draw(&mut target)?;
+            colorized(color.clone(), &text1).draw(&mut target)?;
+            colorized(color.clone(), &text2).draw(&mut target)?;
 
             if offset == 0 {
                 *state = *width;
@@ -267,17 +438,17 @@ fn display_anim(
         (InternalAnimation::Sort(state), _) => {
             let result = state.next();
             for (i, data) in state.data.iter().enumerate() {
-                Line::new(
+                colorized(color.clone(), &Line::new(
                     Point::new(31 - (i as i32), 15),
                     Point::new(31 - (i as i32), 15 - (*data as i32)),
                 )
-                .into_styled(PrimitiveStyle::with_stroke(GREEN, 1))
+                .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1)))
                 .draw(driver)?;
-                Line::new(
+                colorized(color.clone(), &Line::new(
                     Point::new(0 + (i as i32), 15),
                     Point::new(0 + (i as i32), 15 - (*data as i32)),
                 )
-                .into_styled(PrimitiveStyle::with_stroke(GREEN, 1))
+                .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1)))
                 .draw(driver)?;
             }
             if result {
@@ -290,64 +461,82 @@ fn display_anim(
     }
 }
 
-fn display_expr(driver: &mut LedMatrix, expr: Expression) -> Result<(), Ws2812Esp32RmtDriverError> {
+fn colorized<'a, C, D>(colorizer: C, image: &'a D) -> ColoredDrawable<'a, D, C> where
+    C: Colorizer<Color = Rgb888> + Clone,
+    D: Drawable<Color = BinaryColor>,
+{
+    ColoredDrawable::new(image, colorizer)
+}
+
+/// This one must special-case `colorized` to `ImageDrawable`s rather than `Drawable`s...
+fn colorized_image<'a, C>(colorizer: C, image: &'a ImageRaw<'a, BinaryColor>, p: Point) -> ColoredBitmap<'a, ImageRaw<'a, BinaryColor>, C> where
+    C: Colorizer<Color = Rgb888> + Clone,
+{
+    ColoredBitmap::new(image, colorizer, p)
+}
+
+fn colored_image<'a>(color: Rgb888, image: &'a ImageRaw<'a, BinaryColor>, p: Point) -> ColoredBitmap<'a, ImageRaw<'a, BinaryColor>, impl Colorizer<Color = Rgb888> + Clone> {
+    colorized_image(colorize_const(color, BLACK), image, p)
+}
+
+fn display_expr<C: Colorizer<Color = Rgb888> + Clone>(driver: &mut LedMatrix, expr: Expression, color: C) -> Result<(), Ws2812Esp32RmtDriverError> {
     match expr {
         Expression::AngleEyes | Expression::Blush => {
-            Image::new(&crate::image::EYE_ANGLE_LEFT, Point::new(6, 3)).draw(driver)?;
-            Image::new(&crate::image::EYE_ANGLE_RIGHT, Point::new(21, 3)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_ANGLE_LEFT, Point::new(6, 3)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_ANGLE_RIGHT, Point::new(21, 3)).draw(driver)?;
         }
         Expression::EyesOpen => {
-            Image::new(&crate::image::EYE_OPEN, Point::new(5, 3)).draw(driver)?;
-            Image::new(&crate::image::EYE_OPEN, Point::new(20, 3)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_OPEN, Point::new(5, 3)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_OPEN, Point::new(20, 3)).draw(driver)?;
         }
         Expression::Wink => {
-            Image::new(&crate::image::EYE_OPEN, Point::new(5, 3)).draw(driver)?;
-            Image::new(&crate::image::EYE_ANGLE_RIGHT, Point::new(21, 3)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_OPEN, Point::new(5, 3)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_ANGLE_RIGHT, Point::new(21, 3)).draw(driver)?;
         }
         Expression::Eepy => {
-            Image::new(&crate::image::EYE_CLOSED, Point::new(5, 10)).draw(driver)?;
-            Image::new(&crate::image::EYE_CLOSED, Point::new(20, 10)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_CLOSED, Point::new(5, 10)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_CLOSED, Point::new(20, 10)).draw(driver)?;
         }
         Expression::W => {
-            Image::new(&crate::image::EYE_W, Point::new(5, 6)).draw(driver)?;
-            Image::new(&crate::image::EYE_W, Point::new(20, 6)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_W, Point::new(5, 6)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_W, Point::new(20, 6)).draw(driver)?;
         }
         Expression::Error => {
-            Text::new("ERROR", Point::new(2, 11), BIG_SCARY_TEXT).draw(driver)?;
+            colorized(colorize_const(RED, BLACK), &Text::new("ERROR", Point::new(2, 11), BIG_TEXT)).draw(driver)?;
         }
         Expression::Solver => {
-            Image::new(&crate::image::EYE_OPEN, Point::new(5, 3)).draw(driver)?;
-            Image::new(&crate::image::SOLVER, Point::new(17, 2)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_OPEN, Point::new(5, 3)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::SOLVER, Point::new(17, 2)).draw(driver)?;
         }
         Expression::SolverAngry => {
-            Image::new(&crate::image::EYE_ANGRY_RIGHT, Point::new(3, 3)).draw(driver)?;
-            Image::new(&crate::image::SOLVER, Point::new(17, 2)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_ANGRY_RIGHT, Point::new(3, 3)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::SOLVER, Point::new(17, 2)).draw(driver)?;
         }
         Expression::Angry => {
-            Image::new(&crate::image::EYE_ANGRY_RIGHT, Point::new(3, 3)).draw(driver)?;
-            Image::new(&crate::image::EYE_ANGRY_LEFT, Point::new(19, 3)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_ANGRY_RIGHT, Point::new(3, 3)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_ANGRY_LEFT, Point::new(19, 3)).draw(driver)?;
         }
         Expression::Question => {
-            Image::new(&crate::image::EYE_OPEN, Point::new(5, 3)).draw(driver)?;
-            Image::new(&crate::image::EYE_ANGRY_RIGHT, Point::new(18, 3)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_OPEN, Point::new(5, 3)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_ANGRY_RIGHT, Point::new(18, 3)).draw(driver)?;
         }
         Expression::Concerned => {
-            Image::new(&crate::image::EYE_ANGRY_LEFT, Point::new(4, 3)).draw(driver)?;
-            Image::new(&crate::image::EYE_ANGRY_RIGHT, Point::new(18, 3)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_ANGRY_LEFT, Point::new(4, 3)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_ANGRY_RIGHT, Point::new(18, 3)).draw(driver)?;
         }
         Expression::Happy => {
-            Image::new(&crate::image::EYE_HAPPY, Point::new(5, 5)).draw(driver)?;
-            Image::new(&crate::image::EYE_HAPPY, Point::new(20, 5)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_HAPPY, Point::new(5, 5)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::EYE_HAPPY, Point::new(20, 5)).draw(driver)?;
         }
         Expression::Dollcode44203 => {
-            Image::new(&crate::image::DOLLCODE, Point::new(1, 4)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::DOLLCODE, Point::new(1, 4)).draw(driver)?;
         }
         Expression::Carbo => {
-            Image::new(&crate::image::CARBO, Point::new(8, 1)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::CARBO, Point::new(8, 1)).draw(driver)?;
         }
     }
     if matches!(expr, Expression::Blush) {
-        Image::new(&crate::image::BLUSH, Point::new(11, 3)).draw(driver)?;
+        colored_image(RED, &crate::image::BLUSH, Point::new(11, 3)).draw(driver)?;
     }
 
     Ok(())
@@ -364,15 +553,23 @@ fn center_point<T: TextRenderer>(screen_size: &Size, text: &str, font: &T) -> Po
     }
 }
 
-fn display_text<T: TextRenderer<Color = Rgb888>>(driver: &mut LedMatrix, text: &str, font: T) -> Result<(), Ws2812Esp32RmtDriverError> {
-    Text::with_baseline(text, center_point(&driver.size(), text, &font), font, Baseline::Top).draw(driver)?;
+fn display_text<T, C>(driver: &mut LedMatrix, text: &str, font: T, color: C) -> Result<(), Ws2812Esp32RmtDriverError> 
+where
+    T: TextRenderer<Color = BinaryColor>,
+    C: Colorizer<Color = Rgb888> + Clone,
+{
+    colorized(color, &Text::with_baseline(text, center_point(&driver.size(), text, &font), font, Baseline::Top)).draw(driver)?;
     Ok(())
 }
 
-fn display_text_two_lines<T: TextRenderer<Color = Rgb888> + Clone>(driver: &mut LedMatrix, top_text: &str, bottom_text: &str, font: T) -> Result<(), Ws2812Esp32RmtDriverError> {
+fn display_text_two_lines<T, C>(driver: &mut LedMatrix, top_text: &str, bottom_text: &str, font: T, color: C) -> Result<(), Ws2812Esp32RmtDriverError> 
+where
+    T: TextRenderer<Color = BinaryColor> + Clone,
+    C: Colorizer<Color = Rgb888> + Clone,
+{
     let mut half_size = driver.size();
     half_size.height /= 2;
-    Text::with_baseline(top_text, center_point(&half_size, top_text, &font), font.clone(), Baseline::Top).draw(driver)?;
-    Text::with_baseline(bottom_text, center_point(&half_size, bottom_text, &font) + Point::new(0, half_size.height as i32), font, Baseline::Top).draw(driver)?;
+    colorized(color.clone(), &Text::with_baseline(top_text, center_point(&half_size, top_text, &font), font.clone(), Baseline::Top)).draw(driver)?;
+    colorized(color.clone(), &Text::with_baseline(bottom_text, center_point(&half_size, bottom_text, &font) + Point::new(0, half_size.height as i32), font, Baseline::Top)).draw(driver)?;
     Ok(())
 }

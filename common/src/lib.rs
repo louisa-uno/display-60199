@@ -46,7 +46,16 @@ pub enum Animation {
 #[strum(serialize_all = "snake_case")]
 pub enum TextDecoration {
     Standard,
-    Scary,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, FromRepr, IntoStaticStr)]
+#[repr(u8)]
+#[strum(serialize_all = "snake_case")]
+pub enum ColorizerSelection {
+    Green,
+    Purple,
+    Red,
+    Rainbow,
 }
 
 #[derive(Debug, Clone)]
@@ -54,6 +63,7 @@ pub enum DisplayMessage {
     Expression(Expression),
     Animation(Animation),
     Text(TextDecoration, String),
+    Color(ColorizerSelection),
 }
 
 impl DisplayMessage {
@@ -66,6 +76,7 @@ impl DisplayMessage {
                 result.extend(text.as_bytes());
                 result
             },
+            Self::Color(color) => vec![3, *color as _],
         }
     }
 
@@ -84,6 +95,10 @@ impl DisplayMessage {
                 let text = data.split_at_checked(2).and_then(|(_, b)| String::from_utf8(b.to_vec()).ok())?;
                 Some(Self::Text(decoration, text))
             },
+            Some(3) => data
+                .get(1)
+                .and_then(|b| ColorizerSelection::from_repr(*b))
+                .map(Self::Color),
             Some(_) | None => None,
         }
     }

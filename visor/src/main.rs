@@ -1,7 +1,7 @@
 #![feature(round_char_boundary)]
 
 use visor_common::{
-    DisplayMessage, Expression, BRIGHTNESS_DEFAULT, BRIGHTNESS_MAX, BRIGHTNESS_MIN,
+    Animation, DisplayMessage, BRIGHTNESS_DEFAULT, BRIGHTNESS_MAX, BRIGHTNESS_MIN,
 };
 
 use self::{ble::*, display::*};
@@ -41,6 +41,7 @@ fn main() {
                     DisplayMessage::Expression(expr) => display.expression(expr),
                     DisplayMessage::Animation(anim) => display.animation(anim),
                     DisplayMessage::Text(deco, text) => display.text(deco, text),
+                    DisplayMessage::Color(color) => display.color(color),
                 },
             }
         }

@@ -14,7 +14,7 @@ fn main() {
         .open(out_dir.join("images.rs"))
         .unwrap();
     out_file
-        .write_all("use embedded_graphics::{image::ImageRaw, pixelcolor::Rgb888};\n".as_bytes())
+        .write_all("use embedded_graphics::{image::ImageRaw, pixelcolor::BinaryColor};\n".as_bytes())
         .unwrap();
     for file in std::fs::read_dir("images").unwrap() {
         let file = file.unwrap();
@@ -25,7 +25,7 @@ fn main() {
         out_file
             .write_all(
                 format!(
-                    "\npub const {}: ImageRaw<'_, Rgb888> = ImageRaw::new(&[\n",
+                    "\npub const {}: ImageRaw<'_, BinaryColor> = ImageRaw::new(&[\n",
                     name
                 )
                 .as_bytes(),
@@ -35,23 +35,47 @@ fn main() {
         let file = std::fs::read_to_string(file.path()).unwrap();
         let width = file.find('\n').unwrap();
         for line in file.lines() {
-            let mut out_line = String::with_capacity(6 * width + 6);
+            let mut out_line = String::with_capacity(((width / 8) + 1) * 12 + 2);
             out_line.push_str("    ");
+            let mut index = 0;
             for char in line.bytes() {
+                if index % 8 == 0 {
+                    out_line.push_str("0b")
+                }
                 match char {
                     b'_' => {
-                        out_line.push_str("0x00, 0x00, 0x00, ");
+                        out_line.push_str("0");
                     }
                     b'#' => {
-                        out_line.push_str("0x04, 0x42, 0x03, ");
+                        out_line.push_str("1");
                     }
                     _ => panic!("invalid char '{}'", char),
                 }
+                index += 1;
+                if index % 8 == 0 {
+                    out_line.push_str(", ")
+                }
             }
+            // Pad line with empty pixels
             for _ in line.len()..width {
-                out_line.push_str("0x00, 0x00, 0x00, ");
+                if index % 8 == 0 {
+                    out_line.push_str("0b")
+                }
+                out_line.push_str("0");
+                index += 1;
+                if index % 8 == 0 {
+                    out_line.push_str(", ")
+                }
             }
-            out_line.push_str("//\n");
+            // Pad byte with zeros
+            if index % 8 != 0 {
+                out_line.push_str("_");
+                for _ in (index % 8)..8 {
+                    out_line.push_str("0");
+                }
+                out_line.push_str(",");
+            }
+            out_line.push_str("\n");
             out_file.write_all(out_line.as_bytes()).unwrap();
         }
         out_file
