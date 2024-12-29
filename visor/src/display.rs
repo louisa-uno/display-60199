@@ -2,7 +2,7 @@ use std::cmp::min;
 use std::time::{Duration, Instant};
 use cichlid::HSV;
 use embedded_graphics::{
-    image::{ImageRaw},
+    image::ImageRaw,
     mono_font::MonoTextStyle,
     pixelcolor::{BinaryColor, Rgb888},
     prelude::*,
@@ -251,6 +251,7 @@ pub enum InternalAnimation {
     },
     Sort(self::sort::Sort, Duration),
     Boot(BootState),
+    BadApple,
 }
 
 #[derive(Clone, PartialEq)]
@@ -309,7 +310,7 @@ fn derive_color_from_aura(base: AuraColor, pos: Point) -> HSV {
     }
 }
 
-fn render_matrix(driver: &mut LedMatrix, data: &mut Vec<Pixel<Rgb888>>, _base: AuraColor, next_update: &mut Instant, when: Instant) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
+fn render_matrix(driver: &mut LedMatrix, data: &mut Vec<Pixel<Rgb888>>, base: AuraColor, next_update: &mut Instant, when: Instant) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
     let update = *next_update <= when;
 
     let timestep = Duration::from_millis(100);
@@ -430,6 +431,7 @@ impl<'d> Display<'d> {
             Animation::Wink => InternalAnimation::Wink,
             Animation::Bubblesort => InternalAnimation::Sort(self::sort::Sort::new_bubble(), Duration::ZERO),
             Animation::Quicksort => InternalAnimation::Sort(self::sort::Sort::new_quick(), Duration::ZERO),
+            Animation::BadApple => InternalAnimation::BadApple,
             Animation::Boot => InternalAnimation::Boot(BootState::Sort(self::sort::Sort::new_bubble(), Duration::ZERO)),
         };
         self.current_display = CurrentDisplay::Animation(anim, Instant::now());
@@ -464,6 +466,10 @@ impl<'d> Display<'d> {
         self.current_display = match deco {
             TextDecoration::Standard => self.optimize_text(text),
         }
+    }
+
+    pub fn internal_animation(&mut self, anim: InternalAnimation) {
+        self.current_display = CurrentDisplay::Animation(anim, Instant::now());
     }
 
     fn scroll_text<S: Into<String>>(&mut self, line: S, speed: u8) -> CurrentDisplay {
@@ -673,6 +679,16 @@ fn display_anim<C : Colorizer<Color = Rgb888> + Clone>(
             } else {
                 Ok((None, Some(Duration::from_millis(100))))
             }
+        }
+        InternalAnimation::BadApple => {
+            let ms_per_frame: u32 = 1000 / 30;
+            let frame = (since_start.as_millis() as u32 / ms_per_frame) % crate::image::apple::FRAMES.len() as u32;
+            colorized_image(
+                color,
+                crate::image::apple::FRAMES[frame as usize],
+                Point::new(5, 0),
+            ).draw(driver)?;
+            Ok((None, Some(Duration::from_millis(ms_per_frame.into()))))
         }
     }
 }

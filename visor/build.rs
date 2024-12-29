@@ -1,4 +1,6 @@
-use std::io::Write;
+use std::{io::Write, path::Path};
+
+use image::ImageReader;
 
 fn main() {
     embuild::espidf::sysenv::output();
@@ -18,6 +20,9 @@ fn main() {
         .unwrap();
     for file in std::fs::read_dir("images").unwrap() {
         let file = file.unwrap();
+        if !file.file_type().unwrap().is_file() {
+            continue;
+        }
         println!("cargo::rerun-if-changed={}", file.path().to_str().unwrap());
 
         let name = file.file_name().to_str().unwrap().to_ascii_uppercase();
@@ -82,4 +87,60 @@ fn main() {
             .write_all(format!("], {});\n", width).as_bytes())
             .unwrap();
     }
+
+    out_file
+        .write_all(
+            "pub mod apple {\nuse embedded_graphics::{image::ImageRaw, pixelcolor::BinaryColor};\npub const FRAMES: &[&ImageRaw<'_, BinaryColor>] = &["
+                .as_bytes(),
+        )
+        .unwrap();
+    for i in 1..=6572 {
+        out_file
+            .write_all(format!("&APPLE_{:04},", i).as_bytes())
+            .unwrap();
+    }
+    out_file.write_all("];\n".as_bytes()).unwrap();
+    for i in 1..=6572 {
+        apple(
+            format!("images/badapple/output_{:04}.png", i),
+            i,
+            &mut out_file,
+        );
+    }
+    out_file.write_all("}\n".as_bytes()).unwrap();
+}
+
+fn apple<P: AsRef<Path>, W: Write>(file: P, i: usize, out: &mut W) {
+    let image = ImageReader::open(file).unwrap().decode().unwrap();
+    let image = image.into_luma8();
+    assert_eq!(image.width(), 21);
+    assert_eq!(image.height(), 16);
+    out.write_all(
+        format!(
+            "pub const APPLE_{:04}: ImageRaw<'_, BinaryColor> = ImageRaw::new(&[",
+            i
+        )
+        .as_bytes(),
+    )
+    .unwrap();
+    for y in 0..image.height() {
+        let mut byte = 0_u8;
+        let mut pos = 0;
+        for x in 0..image.width() {
+            let pixel = image.get_pixel(x, y).0[0];
+            if pixel > 159 {
+                byte = byte | (1 << (7 - pos));
+            }
+            pos += 1;
+            if pos == 8 {
+                out.write_all(format!("0x{byte:x},").as_bytes()).unwrap();
+                pos = 0;
+                byte = 0;
+            }
+        }
+        if pos > 0 {
+            out.write_all(format!("0x{byte:x},").as_bytes()).unwrap();
+        }
+    }
+    out.write_all("], 21);\n".as_bytes()).unwrap();
 }

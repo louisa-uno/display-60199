@@ -39,6 +39,7 @@ pub enum Animation {
     Wink,
     Bubblesort,
     Quicksort,
+    BadApple,
     Boot,
 }
 
