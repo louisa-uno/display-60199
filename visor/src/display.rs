@@ -196,6 +196,11 @@ where
     }}
 }
 
+fn hsv_to_rgb(h: u8, s: u8, v: u8) -> cichlid::ColorRGB {
+    let hsv = cichlid::HSV::new(h, s, v);
+    hsv.to_rgb_rainbow()
+}
+
 pub const RAINBOW_COLORS: [Rgb888; 6] = [
     Rgb888::new(0xff, 0x00, 0x00),
     Rgb888::new(0xff, 0x8e, 0x00),
@@ -208,7 +213,13 @@ pub const RAINBOW_COLORS: [Rgb888; 6] = [
 pub const fn colorize_rainbow() -> impl Colorizer<Color = Rgb888> + Clone {
     MapColorizer { map: move |px|
         if px.1.is_on() {
-            RAINBOW_COLORS[((px.0.x + px.0.y) as usize) % RAINBOW_COLORS.len()]
+            let pos = px.0;
+            let hue = pos.x * 24 + pos.y * 8;
+            let hue = (hue % 256) as u8;
+            let mut rgb = hsv_to_rgb(hue, 255, 255);
+            // make sure the rainbow fits into max values
+            rgb.scale_from_other(cichlid::ColorRGB::new(Rgb888::MAX_R, Rgb888::MAX_G, Rgb888::MAX_B));
+            Rgb888::new(rgb.r, rgb.g, rgb.b)
         } else {
             BLACK
         }
