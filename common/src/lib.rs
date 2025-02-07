@@ -39,6 +39,7 @@ pub enum Animation {
     Wink,
     Bubblesort,
     Quicksort,
+    Boot,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, FromRepr, IntoStaticStr)]

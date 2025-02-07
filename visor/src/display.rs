@@ -1,9 +1,10 @@
+use std::cmp::min;
 use embedded_graphics::{
     image::{ImageRaw},
     mono_font::MonoTextStyle,
     pixelcolor::{BinaryColor, Rgb888},
     prelude::*,
-    primitives::{Line, PrimitiveStyle, Rectangle},
+    primitives::{Line, PrimitiveStyle, Rectangle, Triangle},
     text::{renderer::TextRenderer, Baseline, Text},
 };
 use esp_idf_hal::{gpio::OutputPin, peripheral::Peripheral, rmt::RmtChannel};
@@ -12,25 +13,28 @@ use ws2812_esp32_rmt_driver::Ws2812Esp32RmtDriverError;
 
 mod sort;
 
+const DISPLAY_WIDTH: i32 = 32;
+const DISPLAY_HEIGHT: i32 = 16;
+
 type LedMatrix<'d> =
     ws2812_esp32_rmt_driver::lib_embedded_graphics::Ws2812DrawTarget<'d, ThatFuckingDisplayShape>;
 struct ThatFuckingDisplayShape;
 impl ws2812_esp32_rmt_driver::lib_embedded_graphics::LedPixelShape for ThatFuckingDisplayShape {
     fn size() -> Size {
-        Size::new(32, 16)
+        Size::new(DISPLAY_WIDTH as u32, DISPLAY_HEIGHT as u32)
     }
 
     fn pixel_index(point: Point) -> Option<usize> {
         // leds are apparently snaking along the display
         // pixels first increase along the first column downwards, then along the second column upwards etc.
-        if point.x < 0 || point.x >= 32 || point.y < 0 || point.y >= 16 {
+        if point.x < 0 || point.x >= DISPLAY_WIDTH || point.y < 0 || point.y >= DISPLAY_HEIGHT {
             None
         } else {
-            let prev = point.x * 16;
+            let prev = point.x * DISPLAY_HEIGHT;
             if point.x % 2 == 0 {
                 Some((prev + point.y) as usize)
             } else {
-                Some((prev + 15 - point.y) as usize)
+                Some((prev + (DISPLAY_HEIGHT - 1) - point.y) as usize)
             }
         }
     }
@@ -175,6 +179,22 @@ where
     MapColorizer { map: move |px| if px.1.is_on() { on } else { off } }
 }
 
+/// Colorizer that fades in from black to full color.
+pub fn fade_in<C>(colorizer: C, intensity: u8) -> impl Colorizer<Color = Rgb888> + Clone
+where
+    C: Colorizer<Color = Rgb888> + Clone,
+{
+    MapColorizer { map: move |px| {
+        let color = colorizer.map(px);
+        Rgb888::new(
+            // The high byte of multiplication is a convenient interpolation on the scale [0, 256[.
+            (color.r().widening_mul(intensity)).1,
+            (color.g().widening_mul(intensity)).1,
+            (color.b().widening_mul(intensity)).1,
+        )
+    }}
+}
+
 pub const RAINBOW_COLORS: [Rgb888; 6] = [
     Rgb888::new(0xff, 0x00, 0x00),
     Rgb888::new(0xff, 0x8e, 0x00),
@@ -213,7 +233,13 @@ pub const BIG_TEXT: MonoTextStyle<BinaryColor> =
     MonoTextStyle::new(&embedded_graphics::mono_font::ascii::FONT_6X13, BinaryColor::On);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)]
+pub enum BootState {
+    Sort(self::sort::Sort),
+    TransformTriangle,
+    FadeInCarbo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InternalAnimation {
     Wink,
     ScrollText {
@@ -228,6 +254,7 @@ pub enum InternalAnimation {
         speed: u8,
     },
     Sort(self::sort::Sort),
+    Boot(BootState),
 }
 
 #[derive(Clone, PartialEq)]
@@ -254,7 +281,7 @@ impl<'d> Display<'d> {
         Ok(Self {
             ws2812_driver: ws2812,
             current_display: CurrentDisplay::Expression(Expression::EyesOpen),
-            colorizer: ColorizerSelection::Rainbow,
+            colorizer: ColorizerSelection::Green,
         })
     }
 
@@ -281,6 +308,7 @@ impl<'d> Display<'d> {
             Animation::Wink => InternalAnimation::Wink,
             Animation::Bubblesort => InternalAnimation::Sort(self::sort::Sort::new_bubble()),
             Animation::Quicksort => InternalAnimation::Sort(self::sort::Sort::new_quick()),
+            Animation::Boot => InternalAnimation::Boot(BootState::Sort(self::sort::Sort::new_bubble())),
         };
         self.current_display = CurrentDisplay::Animation(anim, 0);
     }
@@ -372,6 +400,28 @@ fn measure_text_width<T: TextRenderer>(font: &T, text: &str) -> u32 {
     measure_text_dimensions(font, text).width
 }
 
+fn display_sort_state<C : Colorizer<Color = Rgb888> + Clone>(
+    driver: &mut LedMatrix,
+    state: &self::sort::Sort,
+    color: C,
+) -> Result<(), Ws2812Esp32RmtDriverError> {
+    for (i, data) in state.data.iter().enumerate() {
+        colorized(color.clone(), &Line::new(
+            Point::new(31 - (i as i32), 15),
+            Point::new(31 - (i as i32), 15 - (*data as i32)),
+        )
+        .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1)))
+        .draw(driver)?;
+        colorized(color.clone(), &Line::new(
+            Point::new(0 + (i as i32), 15),
+            Point::new(0 + (i as i32), 15 - (*data as i32)),
+        )
+        .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1)))
+        .draw(driver)?;
+    }
+    Ok(())
+}
+
 fn display_anim<C : Colorizer<Color = Rgb888> + Clone>(
     driver: &mut LedMatrix,
     anim: &mut InternalAnimation,
@@ -437,24 +487,51 @@ fn display_anim<C : Colorizer<Color = Rgb888> + Clone>(
         }
         (InternalAnimation::Sort(state), _) => {
             let result = state.next();
-            for (i, data) in state.data.iter().enumerate() {
-                colorized(color.clone(), &Line::new(
-                    Point::new(31 - (i as i32), 15),
-                    Point::new(31 - (i as i32), 15 - (*data as i32)),
-                )
-                .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1)))
-                .draw(driver)?;
-                colorized(color.clone(), &Line::new(
-                    Point::new(0 + (i as i32), 15),
-                    Point::new(0 + (i as i32), 15 - (*data as i32)),
-                )
-                .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1)))
-                .draw(driver)?;
-            }
+            display_sort_state(driver, state, color)?;
             if result {
                 state.reshuffle();
                 Ok((None, Some(500)))
             } else {
+                Ok((None, Some(100)))
+            }
+        }
+        (InternalAnimation::Boot(BootState::Sort(state)), _) => {
+            let result = state.next();
+            display_sort_state(driver, state, color)?;
+            if result {
+                Ok((Some(CurrentDisplay::Animation(InternalAnimation::Boot(BootState::TransformTriangle), 0)), Some(100)))
+            } else {
+                Ok((None, Some(100)))
+            }
+        }
+        (InternalAnimation::Boot(BootState::TransformTriangle), _) => {
+            let top = Point::new(15, 0 + ((*state << 3) as i32 * 3) / 256);
+            let left = Point::new(0 + ((*state << 3) as i32 * 11) / 256, 15 - ((*state << 3) as i32 * 4) / 256);
+            let right = Point::new(31 - ((*state << 3) as i32 * 11) / 256, 15 - ((*state << 3) as i32 * 4) / 256);
+            colorized(color,
+                &Triangle::new(top, left, right)
+                    .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1)))
+                .draw(driver)?;
+            if *state >= 31 {
+                Ok((Some(CurrentDisplay::Animation(InternalAnimation::Boot(BootState::FadeInCarbo), 0)), Some(100)))
+            } else {
+                *state += 1;
+                Ok((None, Some(100)))
+            }
+        }
+        (InternalAnimation::Boot(BootState::FadeInCarbo), _) => {
+            let top = Point::new(15, 3);
+            let left = Point::new(11, 11);
+            let right = Point::new(19, 11);
+            colorized_image(fade_in(color.clone(), *state << 3), &crate::image::CARBO, Point::new(8, 1)).draw(driver)?;
+            colorized(color,
+                &Triangle::new(top, left, right)
+                    .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1)))
+                .draw(driver)?;
+            if *state >= 31 {
+                Ok((Some(CurrentDisplay::Expression(Expression::Carbo)), Some(100)))
+            } else {
+                *state += 1;
                 Ok((None, Some(100)))
             }
         }
