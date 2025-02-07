@@ -12,6 +12,7 @@ use visor_common::{
 use self::{ble::*, display::*};
 
 mod ble;
+mod colors;
 mod display;
 #[allow(dead_code)]
 mod image {

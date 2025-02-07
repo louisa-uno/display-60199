@@ -12,6 +12,8 @@ use rand::random;
 use visor_common::{Animation, ColorizerSelection, Expression, TextDecoration};
 use ws2812_esp32_rmt_driver::Ws2812Esp32RmtDriverError;
 
+use crate::colors::{BLACK, GREEN, PURPLE, RED, hsv_to_rgb};
+
 mod sort;
 
 const DISPLAY_WIDTH: i32 = 32;
@@ -167,11 +169,6 @@ where
     }
 }
 
-pub const BLACK: Rgb888 = Rgb888::BLACK;
-pub const GREEN: Rgb888 = Rgb888::new(0x04, 0x42, 0x03);
-pub const PURPLE: Rgb888 = Rgb888::new(0x44, 0x07, 0x29);
-pub const RED: Rgb888 = Rgb888::RED;
-
 /// Colorizer that maps each on or off pixel to each respective color.
 pub fn colorize_const<C>(on: C, off: C) -> impl Colorizer<Color = C> + Clone
 where
@@ -196,19 +193,6 @@ where
     }}
 }
 
-fn hsv_to_rgb(h: u8, s: u8, v: u8) -> cichlid::ColorRGB {
-    let hsv = cichlid::HSV::new(h, s, v);
-    hsv.to_rgb_rainbow()
-}
-
-pub const RAINBOW_COLORS: [Rgb888; 6] = [
-    Rgb888::new(0xff, 0x00, 0x00),
-    Rgb888::new(0xff, 0x8e, 0x00),
-    Rgb888::new(0xff, 0xff, 0x00),
-    Rgb888::new(0x00, 0x8e, 0x00),
-    Rgb888::new(0x40, 0x00, 0x98),
-    Rgb888::new(0x8e, 0x00, 0x8e),
-];
 /// Colorizer that maps each on or off pixel to each respective color.
 pub const fn colorize_rainbow() -> impl Colorizer<Color = Rgb888> + Clone {
     MapColorizer { map: move |px|
@@ -216,10 +200,7 @@ pub const fn colorize_rainbow() -> impl Colorizer<Color = Rgb888> + Clone {
             let pos = px.0;
             let hue = pos.x * 24 + pos.y * 8;
             let hue = (hue % 256) as u8;
-            let mut rgb = hsv_to_rgb(hue, 255, 255);
-            // make sure the rainbow fits into max values
-            rgb.scale_from_other(cichlid::ColorRGB::new(Rgb888::MAX_R, Rgb888::MAX_G, Rgb888::MAX_B));
-            Rgb888::new(rgb.r, rgb.g, rgb.b)
+            hsv_to_rgb(hue, 255, 255)
         } else {
             BLACK
         }
