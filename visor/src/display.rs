@@ -8,6 +8,7 @@ use embedded_graphics::{
     text::{renderer::TextRenderer, Baseline, Text},
 };
 use esp_idf_hal::{gpio::OutputPin, peripheral::Peripheral, rmt::RmtChannel};
+use rand::random;
 use visor_common::{Animation, ColorizerSelection, Expression, TextDecoration};
 use ws2812_esp32_rmt_driver::Ws2812Esp32RmtDriverError;
 
@@ -258,6 +259,56 @@ pub enum InternalAnimation {
 }
 
 #[derive(Clone, PartialEq)]
+enum Background {
+    Matrix(Vec<Pixel<Rgb888>>),
+}
+
+fn alive(px: Pixel<Rgb888>) -> bool {
+    px.0.x >= 0 && px.0.x < DISPLAY_WIDTH
+    && px.0.y >= 0 && px.0.y < DISPLAY_HEIGHT
+    && px.1 != BLACK
+}
+
+fn fade(color: Rgb888, steps: u8) -> Rgb888 {
+    Rgb888::new(color.r() >> steps, color.g() >> steps, color.b() >> steps)
+}
+
+fn render_matrix(data: &mut Vec<Pixel<Rgb888>>, driver: &mut LedMatrix) -> Result<Option<u64>, Ws2812Esp32RmtDriverError> {
+    for point in data.iter_mut() {
+        let mut px = point.clone();
+        while alive(px) {
+            px.draw(driver)?;
+            px.0.y -= 1;
+            px.1 = fade(px.1, 1);
+        }
+
+        if alive(*point) {
+            if random::<u8>() % 4 == 0 {
+                point.0.y += 1;
+            }
+        } else {
+            if random::<u8>() % 32 == 0 {
+                point.0.x = (random::<u8>() % (DISPLAY_WIDTH as u8)) as i32;
+                point.0.y = 0;
+                point.1 = Rgb888::new(random::<u8>() % 64, random::<u8>(), random::<u8>() % 128);
+            }
+        }
+    }
+    Ok(Some(50))
+}
+
+impl Background {
+    pub fn new_matrix() -> Self {
+        Background::Matrix(vec![Pixel(Point::zero(), BLACK); 48])
+    }
+    pub fn render(&mut self, driver: &mut LedMatrix) -> Result<Option<u64>, Ws2812Esp32RmtDriverError> {
+        match self {
+            Background::Matrix(ref mut data) => render_matrix(data, driver),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq)]
 enum CurrentDisplay {
     Expression(Expression),
     Animation(InternalAnimation, u8),
@@ -267,6 +318,7 @@ enum CurrentDisplay {
 
 pub struct Display<'d> {
     ws2812_driver: LedMatrix<'d>,
+    background: Background,
     current_display: CurrentDisplay,
     colorizer: ColorizerSelection,
 }
@@ -282,6 +334,7 @@ impl<'d> Display<'d> {
             ws2812_driver: ws2812,
             current_display: CurrentDisplay::Expression(Expression::EyesOpen),
             colorizer: ColorizerSelection::Green,
+            background: Background::new_matrix(),
         })
     }
 
@@ -360,7 +413,8 @@ impl<'d> Display<'d> {
 
     pub fn render(&mut self) -> Result<Option<u64>, Ws2812Esp32RmtDriverError> {
         self.ws2812_driver.clear_with_black()?;
-        let sleep = match &mut self.current_display {
+        let bg_sleep = self.background.render(&mut self.ws2812_driver)?;
+        let fg_sleep = match &mut self.current_display {
             CurrentDisplay::Expression(expr) => {
                 display_expr(&mut self.ws2812_driver, *expr, self.colorizer)?;
                 None
@@ -382,7 +436,12 @@ impl<'d> Display<'d> {
             }
         };
         self.ws2812_driver.flush()?;
-        Ok(sleep)
+        // Sleep the minimum of `bg_sleep` and `fg_sleep`, whichever is set.
+        Ok(match (bg_sleep, fg_sleep) {
+            (Some(bg), Some(fg)) => { Some(min(bg, fg)) }
+            (None, fg) => { fg }
+            (bg, None) => { bg }
+        })
     }
 }
 

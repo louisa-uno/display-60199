@@ -1,4 +1,9 @@
 #![feature(round_char_boundary)]
+#![feature(bigint_helper_methods)]
+
+use rand::random;
+use smart_leds::{RGB8, SmartLedsWrite};
+use ws2812_esp32_rmt_driver::Ws2812Esp32Rmt;
 
 use visor_common::{
     Animation, DisplayMessage, BRIGHTNESS_DEFAULT, BRIGHTNESS_MAX, BRIGHTNESS_MIN,
@@ -22,16 +27,23 @@ fn main() {
     log::info!("bluetooth le initialized");
 
     let peripherals = esp_idf_hal::peripherals::Peripherals::take().unwrap();
-    let led_pin = peripherals.pins.gpio0;
-    let rmt = peripherals.rmt.channel0;
-    let mut display = Display::new(rmt, led_pin).unwrap();
+    let display_pin = peripherals.pins.gpio0;
+    let display_rmt = peripherals.rmt.channel0;
+    let mut display = Display::new(display_rmt, display_pin).unwrap();
     display.set_brightness(BRIGHTNESS_DEFAULT);
-    display.expression(Expression::Dollcode44203);
+    display.animation(Animation::Boot);
+    let wristband_pin = peripherals.pins.gpio1;
+    let wristband_rmt = peripherals.rmt.channel1;
+    let mut ws2812 = Ws2812Esp32Rmt::new(wristband_rmt, wristband_pin).unwrap();
     log::info!("acquired ws2812 driver");
 
     let mut time = std::time::Instant::now();
 
     loop {
+        // Single LED with RED color.
+        let pixels = std::iter::repeat(RGB8::new(random::<u8>() % 64, random::<u8>(), random::<u8>() % 128)).take(1);
+        ws2812.write(pixels).unwrap();
+
         while let Ok(m) = bt.data_rx.try_recv() {
             match m {
                 BtMessage::SetBrightness(b) => {
