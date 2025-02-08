@@ -1,4 +1,5 @@
 use std::cmp::min;
+use std::time::{Duration, Instant};
 use embedded_graphics::{
     image::{ImageRaw},
     mono_font::MonoTextStyle,
@@ -227,7 +228,7 @@ pub const BIG_TEXT: MonoTextStyle<BinaryColor> =
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BootState {
-    Sort(self::sort::Sort),
+    Sort(self::sort::Sort, Duration),
     TransformTriangle,
     FadeInCarbo,
 }
@@ -246,13 +247,13 @@ pub enum InternalAnimation {
         width: u8,
         speed: u8,
     },
-    Sort(self::sort::Sort),
+    Sort(self::sort::Sort, Duration),
     Boot(BootState),
 }
 
 #[derive(Clone, PartialEq)]
 enum Background {
-    Matrix(Vec<Pixel<Rgb888>>),
+    Matrix(Vec<Pixel<Rgb888>>, Instant),
 }
 
 fn alive(px: Pixel<Rgb888>) -> bool {
@@ -265,7 +266,13 @@ fn fade(color: Rgb888, steps: u8) -> Rgb888 {
     Rgb888::new(color.r() >> steps, color.g() >> steps, color.b() >> steps)
 }
 
-fn render_matrix(data: &mut Vec<Pixel<Rgb888>>, driver: &mut LedMatrix) -> Result<Option<u64>, Ws2812Esp32RmtDriverError> {
+fn render_matrix(driver: &mut LedMatrix, data: &mut Vec<Pixel<Rgb888>>, next_update: &mut Instant, when: Instant) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
+    if *next_update > when {
+        return Ok(Some(*next_update - when))
+    }
+
+    let timestep = Duration::from_millis(50);
+    *next_update += timestep;
     for point in data.iter_mut() {
         let mut px = point.clone();
         while alive(px) {
@@ -286,16 +293,16 @@ fn render_matrix(data: &mut Vec<Pixel<Rgb888>>, driver: &mut LedMatrix) -> Resul
             }
         }
     }
-    Ok(Some(50))
+    Ok(Some(*next_update - when))
 }
 
 impl Background {
     pub fn new_matrix() -> Self {
-        Background::Matrix(vec![Pixel(Point::zero(), BLACK); 48])
+        Background::Matrix(vec![Pixel(Point::zero(), BLACK); 48], Instant::now())
     }
-    pub fn render(&mut self, driver: &mut LedMatrix) -> Result<Option<u64>, Ws2812Esp32RmtDriverError> {
+    pub fn render(&mut self, driver: &mut LedMatrix, when: Instant) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
         match self {
-            Background::Matrix(ref mut data) => render_matrix(data, driver),
+            Background::Matrix(ref mut data, ref mut next_update) => render_matrix(driver, data, next_update, when),
         }
     }
 }
@@ -303,7 +310,7 @@ impl Background {
 #[derive(Clone, PartialEq)]
 enum CurrentDisplay {
     Expression(Expression),
-    Animation(InternalAnimation, u8),
+    Animation(InternalAnimation, Instant),
     Text(MonoTextStyle<'static, BinaryColor>, String),
     TextTwoLines(MonoTextStyle<'static, BinaryColor>, String, String),
 }
@@ -351,11 +358,11 @@ impl<'d> Display<'d> {
                 speed: 40,
             },
             Animation::Wink => InternalAnimation::Wink,
-            Animation::Bubblesort => InternalAnimation::Sort(self::sort::Sort::new_bubble()),
-            Animation::Quicksort => InternalAnimation::Sort(self::sort::Sort::new_quick()),
-            Animation::Boot => InternalAnimation::Boot(BootState::Sort(self::sort::Sort::new_bubble())),
+            Animation::Bubblesort => InternalAnimation::Sort(self::sort::Sort::new_bubble(), Duration::ZERO),
+            Animation::Quicksort => InternalAnimation::Sort(self::sort::Sort::new_quick(), Duration::ZERO),
+            Animation::Boot => InternalAnimation::Boot(BootState::Sort(self::sort::Sort::new_bubble(), Duration::ZERO)),
         };
-        self.current_display = CurrentDisplay::Animation(anim, 0);
+        self.current_display = CurrentDisplay::Animation(anim, Instant::now());
     }
 
     fn fits_on_screen<T : TextRenderer>(&self, font: &T, text: &str) -> bool {
@@ -399,20 +406,20 @@ impl<'d> Display<'d> {
                 width: width as _,
                 speed: speed,
             },
-            0,
+            Instant::now(),
         )
     }
 
-    pub fn render(&mut self) -> Result<Option<u64>, Ws2812Esp32RmtDriverError> {
+    pub fn render(&mut self, when: Instant) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
         self.ws2812_driver.clear_with_black()?;
-        let bg_sleep = self.background.render(&mut self.ws2812_driver)?;
+        let bg_sleep = self.background.render(&mut self.ws2812_driver, when)?;
         let fg_sleep = match &mut self.current_display {
             CurrentDisplay::Expression(expr) => {
                 display_expr(&mut self.ws2812_driver, *expr, self.colorizer)?;
                 None
             }
-            CurrentDisplay::Animation(anim, state) => {
-                let (next_state, sleep) = display_anim(&mut self.ws2812_driver, anim, state, self.colorizer)?;
+            CurrentDisplay::Animation(anim, from_when) => {
+                let (next_state, sleep) = display_anim(&mut self.ws2812_driver, anim, when - *from_when, self.colorizer)?;
                 if let Some(next_state) = next_state {
                     self.current_display = next_state;
                 }
@@ -476,50 +483,41 @@ fn display_sort_state<C : Colorizer<Color = Rgb888> + Clone>(
 fn display_anim<C : Colorizer<Color = Rgb888> + Clone>(
     driver: &mut LedMatrix,
     anim: &mut InternalAnimation,
-    state: &mut u8,
+    since_start: Duration,
     color: C,
-) -> Result<(Option<CurrentDisplay>, Option<u64>), Ws2812Esp32RmtDriverError> {
-    match (anim, *state) {
-        (InternalAnimation::Wink, 0) => {
-            display_expr(driver, Expression::Wink, color)?;
-            *state = 1;
-            Ok((None, Some(180)))
+) -> Result<(Option<CurrentDisplay>, Option<Duration>), Ws2812Esp32RmtDriverError> {
+    match anim {
+        InternalAnimation::Wink => {
+            let length = Duration::from_millis(500);
+            if since_start < length {
+                display_expr(driver, Expression::Wink, color)?;
+                Ok((None, Some(length - since_start)))
+            } else {
+                display_expr(driver, Expression::EyesOpen, color)?;
+                Ok((Some(CurrentDisplay::Expression(Expression::EyesOpen)), None))
+            }
         }
-        (InternalAnimation::Wink, 1) => {
-            display_expr(driver, Expression::EyesOpen, color)?;
-            Ok((Some(CurrentDisplay::Expression(Expression::EyesOpen)), None))
-        }
-        (InternalAnimation::Wink, _) => unreachable!(),
-        (
-            InternalAnimation::ScrollText {
-                line,
-                width,
-                speed,
-            },
-            offset,
-        ) => {
+        InternalAnimation::ScrollText {
+            line,
+            width,
+            speed,
+        } => {
+            let offset : i32 = (*width as i32) - ((since_start.as_millis() as i32 / *speed as i32) % (*width) as i32);
             let text = Text::new(&line, Point::new(0, 10), SMALL_TEXT);
             let mut target = driver.translated(Point::new(offset as i32, 0));
             colorized(color.clone(), &text).draw(&mut target)?;
             let mut target = driver.translated(Point::new((offset as i32) - (*width as i32), 0));
             colorized(color, &text).draw(&mut target)?;
 
-            if offset == 0 {
-                *state = *width;
-            }
-            *state -= 1;
-
-            Ok((None, Some(*speed as _)))
+            Ok((None, Some(Duration::from_millis(*speed as _))))
         }
-        (
-            InternalAnimation::ScrollTwoLines {
-                line1,
-                line2,
-                width,
-                speed,
-            },
-            offset,
-        ) => {
+        InternalAnimation::ScrollTwoLines {
+            line1,
+            line2,
+            width,
+            speed,
+        } => {
+            let offset : i32 = (*width as i32) - ((since_start.as_millis() as i32 / *speed as i32) % (*width) as i32);
             let text1 = Text::new(&line1, Point::new(0, 6), SMALL_TEXT);
             let text2 = Text::new(&line2, Point::new(0, 14), SMALL_TEXT);
             let mut target = driver.translated(Point::new(offset as i32, 0));
@@ -529,61 +527,81 @@ fn display_anim<C : Colorizer<Color = Rgb888> + Clone>(
             colorized(color.clone(), &text1).draw(&mut target)?;
             colorized(color.clone(), &text2).draw(&mut target)?;
 
-            if offset == 0 {
-                *state = *width;
-            }
-            *state -= 1;
+            Ok((None, Some(Duration::from_millis(*speed as _))))
+        }
+        InternalAnimation::Sort(state, next_step) => {
+            display_sort_state(driver, state, color)?;
 
-            Ok((None, Some(*speed as _)))
-        }
-        (InternalAnimation::Sort(state), _) => {
-            let result = state.next();
-            display_sort_state(driver, state, color)?;
-            if result {
-                state.reshuffle();
-                Ok((None, Some(500)))
+            if since_start > *next_step {
+                if state.done() {
+                    state.reshuffle();
+                } else {
+                    state.next();
+                }
+                if state.done() {
+                    *next_step += Duration::from_millis(500);
+                } else {
+                    *next_step += Duration::from_millis(100);
+                }
+            }
+            if *next_step > since_start {
+                Ok((None, Some(*next_step - since_start)))
             } else {
-                Ok((None, Some(100)))
+                Ok((None, Some(Duration::ZERO)))
             }
         }
-        (InternalAnimation::Boot(BootState::Sort(state)), _) => {
-            let result = state.next();
+        InternalAnimation::Boot(BootState::Sort(state, next_step)) => {
             display_sort_state(driver, state, color)?;
-            if result {
-                Ok((Some(CurrentDisplay::Animation(InternalAnimation::Boot(BootState::TransformTriangle), 0)), Some(100)))
+
+            // Advance only if the since_start since previous step is over the wait since_start.
+            if since_start > *next_step {
+                if state.done() {
+                    return Ok((Some(CurrentDisplay::Animation(InternalAnimation::Boot(BootState::TransformTriangle), Instant::now())), Some(Duration::from_millis(100))))
+                } else {
+                    state.next();
+                }
+                *next_step += Duration::from_millis(100);
+            }
+            if *next_step > since_start {
+                Ok((None, Some(*next_step - since_start)))
             } else {
-                Ok((None, Some(100)))
+                Ok((None, Some(Duration::ZERO)))
             }
         }
-        (InternalAnimation::Boot(BootState::TransformTriangle), _) => {
-            let top = Point::new(15, 0 + ((*state << 3) as i32 * 3) / 256);
-            let left = Point::new(0 + ((*state << 3) as i32 * 11) / 256, 15 - ((*state << 3) as i32 * 4) / 256);
-            let right = Point::new(31 - ((*state << 3) as i32 * 11) / 256, 15 - ((*state << 3) as i32 * 4) / 256);
+        InternalAnimation::Boot(BootState::TransformTriangle) => {
+            let length = Duration::from_millis(3000);
+            // Distance travelled on a scale of 0 to 256.
+            let distance: i32 = (since_start.as_millis() * 256 / length.as_millis()) as _;
+
+            let top = Point::new(15, 0 + (distance * 3) / 256);
+            let left = Point::new(0 + (distance * 11) / 256, 15 - (distance * 4) / 256);
+            let right = Point::new(31 - (distance * 11) / 256, 15 - (distance * 4) / 256);
             colorized(color,
                 &Triangle::new(top, left, right)
                     .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1)))
                 .draw(driver)?;
-            if *state >= 31 {
-                Ok((Some(CurrentDisplay::Animation(InternalAnimation::Boot(BootState::FadeInCarbo), 0)), Some(100)))
+            if since_start >= length {
+                Ok((Some(CurrentDisplay::Animation(InternalAnimation::Boot(BootState::FadeInCarbo), Instant::now())), Some(Duration::from_millis(100))))
             } else {
-                *state += 1;
-                Ok((None, Some(100)))
+                Ok((None, Some(Duration::from_millis(100))))
             }
         }
-        (InternalAnimation::Boot(BootState::FadeInCarbo), _) => {
+        InternalAnimation::Boot(BootState::FadeInCarbo) => {
+            let length = Duration::from_millis(3000);
+            let elapsed: u8 = (since_start.as_millis() * 256 / length.as_millis()) as _;
+
             let top = Point::new(15, 3);
             let left = Point::new(11, 11);
             let right = Point::new(19, 11);
-            colorized_image(fade_in(color.clone(), *state << 3), &crate::image::CARBO, Point::new(8, 1)).draw(driver)?;
+            colorized_image(fade_in(color.clone(), elapsed), &crate::image::CARBO, Point::new(8, 1)).draw(driver)?;
             colorized(color,
                 &Triangle::new(top, left, right)
                     .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1)))
                 .draw(driver)?;
-            if *state >= 31 {
-                Ok((Some(CurrentDisplay::Expression(Expression::Carbo)), Some(100)))
+            if since_start >= length {
+                Ok((Some(CurrentDisplay::Expression(Expression::Carbo)), Some(Duration::from_millis(100))))
             } else {
-                *state += 1;
-                Ok((None, Some(100)))
+                Ok((None, Some(Duration::from_millis(100))))
             }
         }
     }

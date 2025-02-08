@@ -32,6 +32,21 @@ impl Sort {
         }
     }
 
+    pub fn done(&self) -> bool {
+        let mut iter = self.data.into_iter();
+        let first = iter.next();
+        if let Some(mut prev) = first {
+            iter.all(|next| {
+                let result = prev < next;
+                prev = next;
+                result
+            })
+        } else {
+            // An empty array is always sorted.
+            true
+        }
+    }
+
     pub fn next(&mut self) -> bool {
         match &mut self.algo {
             Algo::Bubblesort(s) => s.next(&mut self.data),

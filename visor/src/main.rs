@@ -1,6 +1,9 @@
 #![feature(round_char_boundary)]
 #![feature(bigint_helper_methods)]
 
+use std::cmp::max;
+use std::time::{Duration, Instant};
+
 use rand::random;
 use smart_leds::{RGB8, SmartLedsWrite};
 use ws2812_esp32_rmt_driver::Ws2812Esp32Rmt;
@@ -38,10 +41,8 @@ fn main() {
     let mut ws2812 = Ws2812Esp32Rmt::new(wristband_rmt, wristband_pin).unwrap();
     log::info!("acquired ws2812 driver");
 
-    let mut time = std::time::Instant::now();
-
     loop {
-        // Single LED with RED color.
+        // Single LED with RGB color.
         let pixels = std::iter::repeat(RGB8::new(random::<u8>() % 64, random::<u8>(), random::<u8>() % 128)).take(1);
         ws2812.write(pixels).unwrap();
 
@@ -58,10 +59,10 @@ fn main() {
                 },
             }
         }
-        if std::time::Instant::now().duration_since(time) > std::time::Duration::from_secs(5) {
-            time = std::time::Instant::now();
-        }
-        let sleep = display.render().unwrap().unwrap_or(1000);
-        std::thread::sleep(std::time::Duration::from_millis(sleep));
+        let sleep = max(
+            display.render(Instant::now()).unwrap().unwrap_or(Duration::from_millis(1000)),
+            Duration::from_millis(40),
+        );
+        std::thread::sleep(sleep);
     }
 }
