@@ -12,8 +12,9 @@ use visor_common::{
     Animation, DisplayMessage, BRIGHTNESS_DEFAULT, BRIGHTNESS_MAX, BRIGHTNESS_MIN,
 };
 
-use self::{ble::*, display::*};
+use self::{aura::*, ble::*, display::*};
 
+mod aura;
 mod ble;
 mod colors;
 mod display;
@@ -39,11 +40,13 @@ fn main() {
     let wristband_pin = peripherals.pins.gpio1;
     let wristband_rmt = peripherals.rmt.channel1;
     let mut ws2812 = Ws2812Esp32Rmt::new(wristband_rmt, wristband_pin).unwrap();
+    let mut aura = AuraField::new(cichlid::HSV::new(0, 255, 255));
     log::info!("acquired ws2812 driver");
 
     loop {
         // Single LED with RGB color.
-        let pixels = std::iter::repeat(RGB8::new(random::<u8>() % 64, random::<u8>(), random::<u8>() % 128)).take(1);
+        let color = aura.render(Instant::now());
+        let pixels = std::iter::repeat(color).take(1);
         ws2812.write(pixels).unwrap();
 
         while let Ok(m) = bt.data_rx.try_recv() {

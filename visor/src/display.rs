@@ -201,7 +201,7 @@ pub const fn colorize_rainbow() -> impl Colorizer<Color = Rgb888> + Clone {
             let pos = px.0;
             let hue = pos.x * 24 + pos.y * 8;
             let hue = (hue % 256) as u8;
-            hsv_to_rgb(hue, 255, 255)
+            hsv_to_rgb(cichlid::HSV::new(hue, 255, 255))
         } else {
             BLACK
         }
