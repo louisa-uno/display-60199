@@ -59,12 +59,31 @@ pub enum ColorizerSelection {
     Rainbow,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, FromRepr, IntoStaticStr)]
+#[repr(u8)]
+#[strum(serialize_all = "snake_case")]
+pub enum AuraColor {
+    Pride,
+
+    White, // Anger
+    Pink, // Humor
+    Red, // Pleasure
+    Orange, // Well-being
+    Yellow, // Approachability
+    Green, // Friendliness
+    Cyan, // Modesty
+    Blue, // Formality
+    Purple, // Contrition
+    Brown, // Displeasure
+}
+
 #[derive(Debug, Clone)]
 pub enum DisplayMessage {
     Expression(Expression),
     Animation(Animation),
     Text(TextDecoration, String),
     Color(ColorizerSelection),
+    Aura(AuraColor),
 }
 
 impl DisplayMessage {
@@ -78,6 +97,7 @@ impl DisplayMessage {
                 result
             },
             Self::Color(color) => vec![3, *color as _],
+            Self::Aura(color) => vec![4, *color as _],
         }
     }
 
@@ -100,6 +120,10 @@ impl DisplayMessage {
                 .get(1)
                 .and_then(|b| ColorizerSelection::from_repr(*b))
                 .map(Self::Color),
+            Some(4) => data
+                .get(1)
+                .and_then(|b| AuraColor::from_repr(*b))
+                .map(Self::Aura),
             Some(_) | None => None,
         }
     }

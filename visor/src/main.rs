@@ -4,12 +4,11 @@
 use std::cmp::max;
 use std::time::{Duration, Instant};
 
-use rand::random;
-use smart_leds::{RGB8, SmartLedsWrite};
+use smart_leds::SmartLedsWrite;
 use ws2812_esp32_rmt_driver::Ws2812Esp32Rmt;
 
 use visor_common::{
-    Animation, DisplayMessage, BRIGHTNESS_DEFAULT, BRIGHTNESS_MAX, BRIGHTNESS_MIN,
+    Animation, AuraColor, DisplayMessage, BRIGHTNESS_DEFAULT, BRIGHTNESS_MAX, BRIGHTNESS_MIN,
 };
 
 use self::{aura::*, ble::*, display::*};
@@ -18,6 +17,7 @@ mod aura;
 mod ble;
 mod colors;
 mod display;
+mod hsv_colors;
 #[allow(dead_code)]
 mod image {
     include!(concat!(env!("OUT_DIR"), "/images.rs"));
@@ -40,7 +40,7 @@ fn main() {
     let wristband_pin = peripherals.pins.gpio1;
     let wristband_rmt = peripherals.rmt.channel1;
     let mut ws2812 = Ws2812Esp32Rmt::new(wristband_rmt, wristband_pin).unwrap();
-    let mut aura = AuraField::new(cichlid::HSV::new(0, 255, 255));
+    let mut aura = AuraField::new(AuraColor::Pride);
     log::info!("acquired ws2812 driver");
 
     loop {
@@ -59,6 +59,10 @@ fn main() {
                     DisplayMessage::Animation(anim) => display.animation(anim),
                     DisplayMessage::Text(deco, text) => display.text(deco, text),
                     DisplayMessage::Color(color) => display.color(color),
+                    DisplayMessage::Aura(color) => {
+                        display.set_aura_color(color);
+                        aura.set_base(color);
+                    },
                 },
             }
         }

@@ -1,5 +1,6 @@
 use std::cmp::min;
 use std::time::{Duration, Instant};
+use cichlid::HSV;
 use embedded_graphics::{
     image::{ImageRaw},
     mono_font::MonoTextStyle,
@@ -10,10 +11,11 @@ use embedded_graphics::{
 };
 use esp_idf_hal::{gpio::OutputPin, peripheral::Peripheral, rmt::RmtChannel};
 use rand::random;
-use visor_common::{Animation, ColorizerSelection, Expression, TextDecoration};
+use visor_common::{Animation, AuraColor, ColorizerSelection, Expression, TextDecoration};
 use ws2812_esp32_rmt_driver::Ws2812Esp32RmtDriverError;
 
-use crate::colors::{BLACK, GREEN, PURPLE, RED, hsv_to_rgb};
+use crate::colors::{BLACK, GREEN, PURPLE, RED, hsv_to_rgb, shift_color};
+use crate::hsv_colors;
 
 mod sort;
 
@@ -253,7 +255,7 @@ pub enum InternalAnimation {
 
 #[derive(Clone, PartialEq)]
 enum Background {
-    Matrix(Vec<Pixel<Rgb888>>, Instant),
+    Matrix(Vec<Pixel<Rgb888>>, Instant, AuraColor),
 }
 
 fn alive(px: Pixel<Rgb888>) -> bool {
@@ -266,7 +268,44 @@ fn fade(color: Rgb888, steps: u8) -> Rgb888 {
     Rgb888::new(color.r() >> steps, color.g() >> steps, color.b() >> steps)
 }
 
-fn render_matrix(driver: &mut LedMatrix, data: &mut Vec<Pixel<Rgb888>>, next_update: &mut Instant, when: Instant) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
+fn derive_color_from_aura(base: AuraColor, pos: Point) -> HSV {
+    match base {
+            AuraColor::Pride => {
+                if pos.x < 4 {
+                    shift_color(hsv_colors::NB_YELLOW)
+                } else if pos.x < 8 {
+                    shift_color(hsv_colors::NB_WHITE)
+                } else if pos.x < 12 {
+                    shift_color(hsv_colors::NB_PURPLE)
+                } else if pos.x < 16 {
+                    shift_color(hsv_colors::NB_BLACK)
+                } else if pos.x < 16 + 3 {
+                    shift_color(hsv_colors::TRANS_BLUE)
+                } else if pos.x < 16 + 6 {
+                    shift_color(hsv_colors::TRANS_PINK)
+                } else if pos.x < 16 + 10 {
+                    shift_color(hsv_colors::TRANS_WHITE)
+                } else if pos.x < 16 + 13 {
+                    shift_color(hsv_colors::TRANS_PINK)
+                } else { // if pos.x < 16 + 16
+                    shift_color(hsv_colors::TRANS_BLUE)
+                }
+            }
+
+            AuraColor::White => shift_color(hsv_colors::WHITE),
+            AuraColor::Pink => shift_color(hsv_colors::PINK),
+            AuraColor::Red => shift_color(hsv_colors::RED),
+            AuraColor::Orange => shift_color(hsv_colors::ORANGE),
+            AuraColor::Yellow => shift_color(hsv_colors::YELLOW),
+            AuraColor::Green => shift_color(hsv_colors::GREEN),
+            AuraColor::Cyan => shift_color(hsv_colors::CYAN),
+            AuraColor::Blue => shift_color(hsv_colors::BLUE),
+            AuraColor::Purple => shift_color(hsv_colors::PURPLE),
+            AuraColor::Brown => shift_color(hsv_colors::BROWN),
+    }
+}
+
+fn render_matrix(driver: &mut LedMatrix, data: &mut Vec<Pixel<Rgb888>>, base: AuraColor, next_update: &mut Instant, when: Instant) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
     if *next_update > when {
         return Ok(Some(*next_update - when))
     }
@@ -289,7 +328,7 @@ fn render_matrix(driver: &mut LedMatrix, data: &mut Vec<Pixel<Rgb888>>, next_upd
             if random::<u8>() % 32 == 0 {
                 point.0.x = (random::<u8>() % (DISPLAY_WIDTH as u8)) as i32;
                 point.0.y = 0;
-                point.1 = Rgb888::new(random::<u8>() % 64, random::<u8>(), random::<u8>() % 128);
+                point.1 = hsv_to_rgb(derive_color_from_aura(base, point.0));
             }
         }
     }
@@ -297,12 +336,17 @@ fn render_matrix(driver: &mut LedMatrix, data: &mut Vec<Pixel<Rgb888>>, next_upd
 }
 
 impl Background {
-    pub fn new_matrix() -> Self {
-        Background::Matrix(vec![Pixel(Point::zero(), BLACK); 48], Instant::now())
+    pub fn new_matrix(base: AuraColor) -> Self {
+        Background::Matrix(vec![Pixel(Point::zero(), BLACK); 48], Instant::now(), base)
     }
     pub fn render(&mut self, driver: &mut LedMatrix, when: Instant) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
         match self {
-            Background::Matrix(ref mut data, ref mut next_update) => render_matrix(driver, data, next_update, when),
+            Background::Matrix(ref mut data, ref mut next_update, ref base) => render_matrix(driver, data, *base, next_update, when),
+        }
+    }
+    fn set_base(&mut self, new_base: AuraColor) {
+        match self {
+            Background::Matrix(_, _, base) => { *base = new_base; },
         }
     }
 }
@@ -333,7 +377,7 @@ impl<'d> Display<'d> {
             ws2812_driver: ws2812,
             current_display: CurrentDisplay::Expression(Expression::EyesOpen),
             colorizer: ColorizerSelection::Green,
-            background: Background::new_matrix(),
+            background: Background::new_matrix(AuraColor::Pride),
         })
     }
 
@@ -347,6 +391,10 @@ impl<'d> Display<'d> {
 
     pub fn color(&mut self, color: ColorizerSelection) {
         self.colorizer = color;
+    }
+
+    pub fn set_aura_color(&mut self, color: AuraColor) {
+        self.background.set_base(color);
     }
 
     pub fn animation(&mut self, animation: Animation) {
@@ -396,7 +444,7 @@ impl<'d> Display<'d> {
         }
     }
 
-    pub fn scroll_text<S: Into<String>>(&mut self, line: S, speed: u8) -> CurrentDisplay {
+    fn scroll_text<S: Into<String>>(&mut self, line: S, speed: u8) -> CurrentDisplay {
         let line = line.into();
         let width = measure_text_width(&SMALL_TEXT, &line)
             + SMALL_TEXT.font.character_size.width * 3;

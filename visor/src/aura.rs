@@ -1,45 +1,62 @@
-use std::num::{Saturating, Wrapping};
 use std::time::{Instant, Duration};
 use cichlid::HSV;
 use embedded_graphics::prelude::*;
-use rand::random;
 use smart_leds::RGB8;
-use crate::colors::{hsv_interpolate, hsv_to_rgb};
+use visor_common::AuraColor;
+use crate::colors::{hsv_interpolate, hsv_to_rgb, shift_color};
+use crate::hsv_colors::{*};
+
+enum AuraState {
+    Static(HSV),
+    Rotating(Vec<HSV>, usize),
+}
+
+impl AuraState {
+    pub fn new(color: AuraColor) -> Self {
+        match color {
+            AuraColor::Pride => AuraState::Rotating(vec![TRANS_BLUE, TRANS_PINK, TRANS_WHITE, NB_YELLOW, NB_WHITE, NB_PURPLE, NB_BLACK], 0),
+
+            AuraColor::White => AuraState::Static(WHITE),
+            AuraColor::Pink => AuraState::Static(PINK),
+            AuraColor::Red => AuraState::Static(RED),
+            AuraColor::Orange => AuraState::Static(ORANGE),
+            AuraColor::Yellow => AuraState::Static(YELLOW),
+            AuraColor::Green => AuraState::Static(GREEN),
+            AuraColor::Cyan => AuraState::Static(CYAN),
+            AuraColor::Blue => AuraState::Static(BLUE),
+            AuraColor::Purple => AuraState::Static(PURPLE),
+            AuraColor::Brown => AuraState::Static(BROWN),
+        }
+    }
+
+    pub fn next(&mut self) -> HSV {
+        match self {
+            AuraState::Static(base) => shift_color(*base),
+            AuraState::Rotating(values, offset) => {
+                let result = values[*offset];
+                *offset = (*offset + 1) % values.len();
+                result
+            }
+        }
+    }
+}
 
 pub struct AuraField {
-    base: HSV,
+    base: AuraState,
     start: HSV, target: HSV,
     start_time: Instant, target_time: Instant,
 }
 
 const DURATION_MS: u64 = 2_000;
 
-fn random_offset_wrapping(base: u8, scale: u8) -> u8 {
-    let base = Wrapping(base);
-    let (add, sub) = if scale == 0 {
-        (Wrapping(random::<u8>()), Wrapping(random::<u8>()))
-    } else {
-        (Wrapping(random::<u8>() % scale), Wrapping(random::<u8>() % scale))
-    };
-    (base + add - sub).0
-}
-
-fn random_offset_saturating(base: u8, scale: u8) -> u8 {
-    let base = Saturating(base);
-    let (add, sub) = if scale == 0 {
-        (Saturating(random::<u8>()), Saturating(random::<u8>()))
-    } else {
-        (Saturating(random::<u8>() % scale), Saturating(random::<u8>() % scale))
-    };
-    (base + add - sub).0
-}
-
 impl AuraField {
-    pub fn new(base: HSV) -> Self {
+    pub fn new(base: AuraColor) -> Self {
+        let mut base = AuraState::new(base);
+        let value = base.next();
         let mut result = AuraField {
             base: base,
-            start: base,
-            target: base,
+            start: value,
+            target: value,
             start_time: Instant::now(),
             target_time: Instant::now(),
         };
@@ -47,14 +64,14 @@ impl AuraField {
         result
     }
 
+    pub fn set_base(&mut self, base: AuraColor) {
+        // No need to update target: that will be handled by the next `update_target` call.
+        self.base = AuraState::new(base);
+    }
+
     fn update_target(&mut self) {
         self.target_time = self.start_time + Duration::from_millis(DURATION_MS);
-        self.target = HSV::new(
-            random_offset_wrapping(self.base.h, 16),
-            random_offset_saturating(self.base.s, 32),
-            random_offset_saturating(self.base.v, 64),
-        );
-        log::info!("target: {}, {}, {}", self.target.h, self.target.s, self.target.v);
+        self.target = self.base.next();
     }
 
     pub fn render(&mut self, now: Instant) -> RGB8 {

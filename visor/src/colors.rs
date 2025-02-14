@@ -1,8 +1,10 @@
+use std::num::{Saturating, Wrapping};
 use cichlid::HSV;
 use embedded_graphics::{
     pixelcolor::Rgb888,
     prelude::*,
 };
+use rand::random;
 
 pub const BLACK: Rgb888 = Rgb888::BLACK;
 pub const GREEN: Rgb888 = Rgb888::new(0x04, 0x42, 0x03);
@@ -52,3 +54,31 @@ pub fn hsv_to_rgb(hsv: HSV) -> Rgb888 {
     Rgb888::new(rgb.r, rgb.g, rgb.b)
 }
 
+fn random_offset_wrapping(base: u8, scale: u8) -> u8 {
+    let base = Wrapping(base);
+    let (add, sub) = if scale == 0 {
+        (Wrapping(random::<u8>()), Wrapping(random::<u8>()))
+    } else {
+        (Wrapping(random::<u8>() % scale), Wrapping(random::<u8>() % scale))
+    };
+    (base + add - sub).0
+}
+
+fn random_offset_saturating(base: u8, scale: u8) -> u8 {
+    let base = Saturating(base);
+    let (add, sub) = if scale == 0 {
+        (Saturating(random::<u8>()), Saturating(random::<u8>()))
+    } else {
+        (Saturating(random::<u8>() % scale), Saturating(random::<u8>() % scale))
+    };
+    (base + add - sub).0
+}
+
+/// Random variation of a base color.
+pub fn shift_color(base: HSV) -> HSV {
+    HSV::new(
+        random_offset_wrapping(base.h, 16),
+        random_offset_saturating(base.s, 32),
+        random_offset_saturating(base.v, 64),
+    )
+}
