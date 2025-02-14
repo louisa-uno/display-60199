@@ -47,7 +47,7 @@ pub struct AuraField {
     start_time: Instant, target_time: Instant,
 }
 
-const DURATION_MS: u64 = 2_000;
+const DURATION_MS: u64 = 10_000;
 
 impl AuraField {
     pub fn new(base: AuraColor) -> Self {

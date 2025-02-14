@@ -40,6 +40,18 @@ fn circular_lerp(start: u8, end: u8, factor: u8) -> u8 {
 }
 
 pub fn hsv_interpolate(start: HSV, end: HSV, factor: u8) -> HSV {
+    // Interpolate towards the correct hue if the saturation/value is not set.
+    // (This is something of a workaround for the fact that `HSV` space is treated
+    // here as a cube with the hue faces glued, instead of the perceptual cone.)
+    let mut start: HSV = start;
+    let mut end: HSV = end;
+    if end.v == 0 || end.s == 0 {
+        end.h = start.h;
+    }
+    if start.v == 0 || start.s == 0 {
+        start.h = end.h;
+    }
+
     HSV::new(
         circular_lerp(start.h, end.h, factor),
         lerp(start.s, end.s, factor),
