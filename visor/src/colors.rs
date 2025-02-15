@@ -1,5 +1,5 @@
 use std::num::{Saturating, Wrapping};
-use cichlid::HSV;
+use cichlid::{ColorRGB, HSV};
 use embedded_graphics::{
     pixelcolor::Rgb888,
     prelude::*,
@@ -60,9 +60,14 @@ pub fn hsv_interpolate(start: HSV, end: HSV, factor: u8) -> HSV {
 }
 
 pub fn hsv_to_rgb(hsv: HSV) -> Rgb888 {
-    let mut rgb = hsv.to_rgb_rainbow();
+    let mut rgb = if hsv.s == 0 {
+        // This works around an apparent bug with zero-saturation grayscales.
+        ColorRGB::new(hsv.v, hsv.v, hsv.v)
+    } else {
+        hsv.to_rgb_rainbow()
+    };
+    // Scale to ensure the rainbow fits into max values.
     rgb.scale_from_other(cichlid::ColorRGB::new(Rgb888::MAX_R, Rgb888::MAX_G, Rgb888::MAX_B));
-    // make sure the rainbow fits into max values
     Rgb888::new(rgb.r, rgb.g, rgb.b)
 }
 

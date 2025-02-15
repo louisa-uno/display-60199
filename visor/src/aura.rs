@@ -9,6 +9,7 @@ use crate::hsv_colors::{*};
 enum AuraState {
     Static(HSV),
     Rotating(Vec<HSV>, usize),
+    None,
 }
 
 impl AuraState {
@@ -26,6 +27,7 @@ impl AuraState {
             AuraColor::Blue => AuraState::Static(BLUE),
             AuraColor::Purple => AuraState::Static(PURPLE),
             AuraColor::Brown => AuraState::Static(BROWN),
+            AuraColor::Black => AuraState::None,
         }
     }
 
@@ -36,7 +38,8 @@ impl AuraState {
                 let result = values[*offset];
                 *offset = (*offset + 1) % values.len();
                 result
-            }
+            },
+            AuraState::None => BLACK,
         }
     }
 }
@@ -47,7 +50,7 @@ pub struct AuraField {
     start_time: Instant, target_time: Instant,
 }
 
-const DURATION_MS: u64 = 10_000;
+const DURATION_MS: u64 = 3_000;
 
 impl AuraField {
     pub fn new(base: AuraColor) -> Self {

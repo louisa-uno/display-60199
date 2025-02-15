@@ -302,6 +302,8 @@ fn derive_color_from_aura(base: AuraColor, pos: Point) -> HSV {
             AuraColor::Blue => shift_color(hsv_colors::BLUE),
             AuraColor::Purple => shift_color(hsv_colors::PURPLE),
             AuraColor::Brown => shift_color(hsv_colors::BROWN),
+
+            AuraColor::Black => hsv_colors::BLACK,
     }
 }
 
@@ -321,7 +323,7 @@ fn render_matrix(driver: &mut LedMatrix, data: &mut Vec<Pixel<Rgb888>>, base: Au
         }
 
         if alive(*point) {
-            if random::<u8>() % 4 == 0 {
+            if random::<u8>() % 8 == 0 {
                 point.0.y += 1;
             }
         } else {
