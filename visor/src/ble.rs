@@ -4,7 +4,7 @@ use esp32_nimble::{
 };
 use visor_common::{DisplayMessage, BRIGHTNESS_DEFAULT};
 
-const DEVICE_NAME: &str = "44023 visor";
+const DEVICE_NAME: &str = "44203 visor";
 const ADVERTISING_DURATION: i32 = 30_000; // milliseconds
 
 type CharacteristicMutex = std::sync::Arc<esp32_nimble::utilities::mutex::Mutex<BLECharacteristic>>;
