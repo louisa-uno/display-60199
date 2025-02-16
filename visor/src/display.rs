@@ -304,6 +304,8 @@ fn derive_color_from_aura(base: AuraColor, pos: Point) -> HSV {
             AuraColor::Brown => shift_color(hsv_colors::BROWN),
 
             AuraColor::Black => hsv_colors::BLACK,
+
+            AuraColor::Rainbow => HSV::new((pos.x as u8) << 4, 255, 255),
     }
 }
 

@@ -1,5 +1,6 @@
 use std::time::{Instant, Duration};
 use cichlid::HSV;
+use cichlid::prelude::*;
 use embedded_graphics::prelude::*;
 use smart_leds::RGB8;
 use visor_common::AuraColor;
@@ -28,6 +29,12 @@ impl AuraState {
             AuraColor::Purple => AuraState::Static(PURPLE),
             AuraColor::Brown => AuraState::Static(BROWN),
             AuraColor::Black => AuraState::None,
+
+            AuraColor::Rainbow => {
+                let mut colors = vec![RED; 16];
+                colors.rainbow_fill_single_cycle(0);
+                AuraState::Rotating(colors, 0)
+            },
         }
     }
 

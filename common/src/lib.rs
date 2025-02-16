@@ -77,6 +77,7 @@ pub enum AuraColor {
     Brown, // Displeasure
 
     Black, // Completely dark
+    Rainbow,
 }
 
 #[derive(Debug, Clone)]
