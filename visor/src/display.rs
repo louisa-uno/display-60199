@@ -319,9 +319,9 @@ fn render_matrix(driver: &mut LedMatrix, data: &mut Vec<Pixel<Rgb888>>, base: Au
     for point in data.iter_mut() {
         let mut px = point.clone();
         while alive(px) {
+            px.1 = fade(px.1, 1);
             px.draw(driver)?;
             px.0.y -= 1;
-            px.1 = fade(px.1, 1);
         }
 
         if alive(*point) {
