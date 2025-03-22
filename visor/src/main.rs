@@ -91,6 +91,15 @@ fn main() {
     let start = Instant::now();
     loop {
         let render_start = Instant::now();
+        hud_display.clear(BinaryColor::Off).unwrap();
+        Text::with_baseline("Hello world!", Point::zero(), text_style, Baseline::Top)
+            .draw(&mut hud_display)
+            .unwrap();
+        Text::with_baseline(&format!("{}", ((Instant::now() - start).as_millis())), Point::new(0, 16), text_style, Baseline::Top)
+            .draw(&mut hud_display)
+            .unwrap();
+
+        hud_display.flush().unwrap();
 
         // Single LED with RGB color.
         let color = aura.render(Instant::now());
