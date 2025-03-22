@@ -31,7 +31,10 @@ fn main() {
     let bt = Bluetooth::setup().unwrap();
     log::info!("bluetooth le initialized");
 
+    log::info!("opening peripherals...");
     let peripherals = esp_idf_hal::peripherals::Peripherals::take().unwrap();
+
+    log::info!("initializing ws2812 display...");
     let display_pin = peripherals.pins.gpio0;
     let display_rmt = peripherals.rmt.channel0;
     let mut display = Display::new(display_rmt, display_pin).unwrap();
@@ -43,7 +46,10 @@ fn main() {
     let mut aura = AuraField::new(AuraColor::Pride);
     log::info!("acquired ws2812 driver");
 
+    let start = Instant::now();
     loop {
+        let render_start = Instant::now();
+
         // Single LED with RGB color.
         let color = aura.render(Instant::now());
         let pixels = std::iter::repeat(color).take(1);
@@ -66,10 +72,15 @@ fn main() {
                 },
             }
         }
+        let render_end = Instant::now();
+        let render_duration = render_end - render_start;
+        log::info!("rendered in {} ms", render_duration.as_millis());
         let sleep = max(
             display.render(Instant::now()).unwrap().unwrap_or(Duration::from_millis(1000)),
             Duration::from_millis(40),
         );
-        std::thread::sleep(sleep);
+        if sleep > render_duration {
+            std::thread::sleep(sleep - render_duration);
+        }
     }
 }
