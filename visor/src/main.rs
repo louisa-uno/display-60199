@@ -4,6 +4,16 @@
 use std::cmp::max;
 use std::time::{Duration, Instant};
 
+use embedded_graphics::{
+    mono_font::{ascii::FONT_6X10, MonoTextStyleBuilder},
+    pixelcolor::BinaryColor,
+    prelude::*,
+    text::{Baseline, Text},
+};
+use esp_idf_hal::i2c::*;
+use esp_idf_hal::prelude::*;
+use ssd1306::{prelude::*, I2CDisplayInterface, Ssd1306};
+
 use smart_leds::SmartLedsWrite;
 use ws2812_esp32_rmt_driver::Ws2812Esp32Rmt;
 
@@ -33,6 +43,38 @@ fn main() {
 
     log::info!("opening peripherals...");
     let peripherals = esp_idf_hal::peripherals::Peripherals::take().unwrap();
+
+    log::info!("initializing i2c...");
+    let i2c = peripherals.i2c0;
+    let sda = peripherals.pins.gpio5;
+    let scl = peripherals.pins.gpio6;
+
+    let config = I2cConfig::new().baudrate(400.kHz().into());
+    let i2c = I2cDriver::new(i2c, sda, scl, &config).unwrap();
+
+    let interface = I2CDisplayInterface::new(i2c);
+    let mut hud_display = Ssd1306::new(
+        interface,
+        DisplaySize128x64,
+        DisplayRotation::Rotate0,
+    ).into_buffered_graphics_mode();
+    hud_display.init().unwrap();
+    log::info!("i2c hud_display initialized.");
+
+    let text_style = MonoTextStyleBuilder::new()
+        .font(&FONT_6X10)
+        .text_color(BinaryColor::On)
+        .build();
+
+    Text::with_baseline("Hello world!", Point::zero(), text_style, Baseline::Top)
+        .draw(&mut hud_display)
+        .unwrap();
+
+    Text::with_baseline("Hello Rust!", Point::new(0, 16), text_style, Baseline::Top)
+        .draw(&mut hud_display)
+        .unwrap();
+
+    hud_display.flush().unwrap();
 
     log::info!("initializing ws2812 display...");
     let display_pin = peripherals.pins.gpio0;
