@@ -26,6 +26,8 @@ pub enum Expression {
     Concerned,
     Eepy,
     W,
+    Neocat,
+    Neofox,
     Error,
     Dollcode44203,
     Carbo,

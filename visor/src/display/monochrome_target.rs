@@ -10,6 +10,7 @@ use embedded_graphics::{
 pub struct MonochromeDrawTarget<'a, T, C> {
     parent: &'a mut T,
     color: C,
+    background: C,
 }
 
 impl<'a, T, C> MonochromeDrawTarget<'a, T, C>
@@ -17,8 +18,8 @@ where
     T: DrawTarget<Color = C>,
     C: RgbColor,
 {
-    pub fn new(parent: &'a mut T, color: C) -> Self {
-        Self { parent, color }
+    pub fn new(parent: &'a mut T, color: C, background: C) -> Self {
+        Self { parent, color, background }
     }
 }
 

@@ -17,7 +17,7 @@ use rand::random;
 use visor_common::{Animation, AuraColor, BackgroundAnimation, ColorizerSelection, Expression, TextDecoration};
 use ws2812_esp32_rmt_driver::Ws2812Esp32RmtDriverError;
 
-use crate::colors::{BLACK, GREEN, PURPLE, RED, Blend, hsv_to_rgb, shift_color};
+use crate::colors::{BLACK, GREEN, ORANGE, PURPLE, RED, YELLOW, Blend, hsv_to_rgb, shift_color};
 use crate::hsv_colors;
 use crate::sensors::Sensors;
 
@@ -618,11 +618,13 @@ impl<'d> Display<'d> {
     }
 
     pub fn render(&mut self, sensors: &Sensors) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
-        self.ws2812_driver.clear_with_black()?;
-        let bg_sleep = self.background.render(&mut self.ws2812_driver, sensors, self.aura)?;
+        let target = &mut self.ws2812_driver;
+        target.clear(BLACK)?;
+
+        let bg_sleep = self.background.render(target, sensors, self.aura)?;
         let fg_sleep = match &mut self.current_display {
             CurrentDisplay::Expression(expr) => {
-                display_expr(&mut self.ws2812_driver, *expr, self.colorizer)?;
+                display_expr(target, *expr, self.colorizer)?;
                 None
             }
             CurrentDisplay::Animation(anim, from_when) => {
@@ -885,6 +887,10 @@ fn colored_image<'a>(color: Rgb888, image: &'a ImageRaw<'a, BinaryColor>, p: Poi
     colorized_image(colorize_const(color, BLACK), image, p)
 }
 
+fn bicolored_image<'a>(fg_color: Rgb888, bg_color: Rgb888, image: &'a ImageRaw<'a, BinaryColor>, p: Point) -> ColoredBitmap<'a, ImageRaw<'a, BinaryColor>, impl Colorizer<Color = Rgb888> + Clone> {
+    colorized_image(colorize_const(fg_color, bg_color), image, p)
+}
+
 fn display_expr<C: Colorizer<Color = Rgb888> + Clone>(driver: &mut LedMatrix, expr: Expression, color: C) -> Result<(), Ws2812Esp32RmtDriverError> {
     match expr {
         Expression::AngleEyes | Expression::Blush => {
@@ -939,6 +945,12 @@ fn display_expr<C: Colorizer<Color = Rgb888> + Clone>(driver: &mut LedMatrix, ex
         }
         Expression::Carbo => {
             colorized_image(color.clone(), &crate::image::CARBO, Point::new(8, 1)).draw(driver)?;
+        }
+        Expression::Neocat => {
+            bicolored_image(BLACK, YELLOW, &crate::image::NEOCAT, Point::new(0, 0)).draw(driver)?;
+        }
+        Expression::Neofox => {
+            bicolored_image(BLACK, ORANGE, &crate::image::NEOFOX, Point::new(0, 0)).draw(driver)?;
         }
     }
     if matches!(expr, Expression::Blush) {

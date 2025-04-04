@@ -8,8 +8,10 @@ use rand::random;
 
 pub const BLACK: Rgb888 = Rgb888::BLACK;
 pub const GREEN: Rgb888 = Rgb888::new(0x04, 0x42, 0x03);
+pub const ORANGE: Rgb888 = Rgb888::new(0xF7, 0x96, 0x5B);
 pub const PURPLE: Rgb888 = Rgb888::new(0x44, 0x07, 0x29);
 pub const RED: Rgb888 = Rgb888::RED;
+pub const YELLOW: Rgb888 = Rgb888::new(0xFF, 0xC9, 0x5C);
 
 fn lerp(start: u8, end: u8, factor: u8) -> u8 {
     if end >= start {
