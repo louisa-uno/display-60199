@@ -88,6 +88,18 @@ fn main() {
             .unwrap();
     }
 
+    for file in std::fs::read_dir("images/raw").unwrap() {
+        let file = file.unwrap();
+        if !file.file_type().unwrap().is_file() {
+            continue;
+        }
+        println!("cargo::rerun-if-changed={}", file.path().to_str().unwrap());
+
+        let name = file.file_name().to_str().unwrap().strip_suffix(".png").unwrap().to_ascii_uppercase();
+        convert_image_to_binary_raw(file.path(), & name, &mut out_file);
+    }
+
+
     out_file
         .write_all(
             "pub mod apple {\nuse embedded_graphics::{image::ImageRaw, pixelcolor::BinaryColor};\npub const FRAMES: &[&ImageRaw<'_, BinaryColor>] = &["
@@ -111,14 +123,22 @@ fn main() {
 }
 
 fn apple<P: AsRef<Path>, W: Write>(file: P, i: usize, out: &mut W) {
+    let file = file.as_ref();
     let image = ImageReader::open(file).unwrap().decode().unwrap();
-    let image = image.into_luma8();
     assert_eq!(image.width(), 21);
     assert_eq!(image.height(), 16);
+    drop(image);
+    convert_image_to_binary_raw(file, &format!("APPLE_{:04}", i), out);
+}
+
+fn convert_image_to_binary_raw<P: AsRef<Path>, W: Write>(file: P, name: &str, out: &mut W) {
+    let image = ImageReader::open(file).unwrap().decode().unwrap();
+    let image = image.into_luma8();
+    let width = image.width();
     out.write_all(
         format!(
-            "pub const APPLE_{:04}: ImageRaw<'_, BinaryColor> = ImageRaw::new(&[",
-            i
+            "pub const {}: ImageRaw<'_, BinaryColor> = ImageRaw::new(&[",
+            name
         )
         .as_bytes(),
     )
@@ -142,5 +162,6 @@ fn apple<P: AsRef<Path>, W: Write>(file: P, i: usize, out: &mut W) {
             out.write_all(format!("0x{byte:x},").as_bytes()).unwrap();
         }
     }
-    out.write_all("], 21);\n".as_bytes()).unwrap();
+    out.write_all(format!("], {});\n", width).as_bytes())
+        .unwrap();
 }
