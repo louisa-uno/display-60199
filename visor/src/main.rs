@@ -85,7 +85,7 @@ fn main() {
     let wristband_pin = peripherals.pins.gpio1;
     let wristband_rmt = peripherals.rmt.channel1;
     let mut ws2812 = Ws2812Esp32Rmt::new(wristband_rmt, wristband_pin).unwrap();
-    let mut aura = AuraField::new(AuraColor::Pride);
+    let mut aura = AuraField::new(AuraColor::Rainbow);
     log::info!("acquired ws2812 driver");
 
     let start = Instant::now();

@@ -17,6 +17,6 @@ pub const NB_PURPLE : HSV = HSV::new(194, 130, 207);
 pub const NB_WHITE : HSV = HSV::new(0, 0, 255);
 pub const NB_YELLOW : HSV = HSV::new(40, 204, 255);
 
-pub const TRANS_BLUE : HSV = HSV::new(140, 163, 251);
-pub const TRANS_PINK : HSV = HSV::new(247, 127, 246);
+pub const TRANS_BLUE : HSV = HSV::new(128, 163, 251);
+pub const TRANS_PINK : HSV = HSV::new(213, 127, 246);
 pub const TRANS_WHITE : HSV = HSV::new(0, 0, 255);

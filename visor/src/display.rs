@@ -395,7 +395,7 @@ impl<'d> Display<'d> {
             ws2812_driver: ws2812,
             current_display: CurrentDisplay::Expression(Expression::EyesOpen),
             colorizer: ColorizerSelection::Green,
-            background: Background::new_matrix(AuraColor::Pride),
+            background: Background::new_matrix(AuraColor::Rainbow),
         })
     }
 
