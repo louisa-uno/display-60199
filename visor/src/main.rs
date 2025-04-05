@@ -59,22 +59,15 @@ fn main() {
         DisplayRotation::Rotate0,
     ).into_buffered_graphics_mode();
     hud_display.init().unwrap();
-    log::info!("i2c hud_display initialized.");
 
     let text_style = MonoTextStyleBuilder::new()
         .font(&FONT_6X10)
         .text_color(BinaryColor::On)
         .build();
 
-    Text::with_baseline("Hello world!", Point::zero(), text_style, Baseline::Top)
-        .draw(&mut hud_display)
-        .unwrap();
-
-    Text::with_baseline("Hello Rust!", Point::new(0, 16), text_style, Baseline::Top)
-        .draw(&mut hud_display)
-        .unwrap();
-
+    hud_display.clear(BinaryColor::Off).unwrap();
     hud_display.flush().unwrap();
+    log::info!("i2c hud_display initialized.");
 
     log::info!("initializing ws2812 display...");
     let display_pin = peripherals.pins.gpio0;
@@ -99,13 +92,13 @@ fn main() {
             .draw(&mut hud_display)
             .unwrap();
 
-        hud_display.flush().unwrap();
+    let start = Instant::now();
+    let mut hud_update_request = true;
 
-        // Single LED with RGB color.
-        let color = aura.render(Instant::now());
-        let pixels = std::iter::repeat(color).take(1);
-        ws2812.write(pixels).unwrap();
+    loop {
+        let render_start = Instant::now();
 
+        // Bluetooth handling.
         while let Ok(m) = bt.data_rx.try_recv() {
             match m {
                 BtMessage::SetBrightness(b) => {
@@ -123,10 +116,37 @@ fn main() {
                 },
             }
         }
+
+        // Single LED with RGB color.
+        let color = aura.render(Instant::now());
+        let pixels = std::iter::repeat(color).take(1);
+        ws2812.write(pixels).unwrap();
         let sleep = max(
             display.render(Instant::now()).unwrap().unwrap_or(Duration::from_millis(1000)),
             Duration::from_millis(40),
         );
+
+        // HUD drawing.
+        if hud_update_request {
+            hud_update_request = false;
+
+            hud_display.clear(BinaryColor::Off).unwrap();
+            Text::with_baseline("Hello world!", Point::zero(), text_style, Baseline::Top)
+                .draw(&mut hud_display)
+                .unwrap();
+            Text::with_baseline(&format!("{}", (Instant::now() - start).as_millis()), Point::new(0, 16), text_style, Baseline::Top)
+                .draw(&mut hud_display)
+                .unwrap();
+            Text::with_baseline(
+                    &format!("{}mBq", count as u128 * 1000_000 / (1 + (Instant::now() - start).as_millis())),
+                    Point::new(0, 32),
+                    text_style,
+                    Baseline::Top)
+                .draw(&mut hud_display)
+                .unwrap();
+            hud_display.flush().unwrap();
+        }
+
         let render_end = Instant::now();
         let render_duration = render_end - render_start;
         log::info!("rendered in {} ms", render_duration.as_millis());
