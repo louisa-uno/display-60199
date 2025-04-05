@@ -123,14 +123,15 @@ fn main() {
                 },
             }
         }
-        let render_end = Instant::now();
-        let render_duration = render_end - render_start;
-        log::info!("rendered in {} ms", render_duration.as_millis());
         let sleep = max(
             display.render(Instant::now()).unwrap().unwrap_or(Duration::from_millis(1000)),
             Duration::from_millis(40),
         );
+        let render_end = Instant::now();
+        let render_duration = render_end - render_start;
+        log::info!("rendered in {} ms", render_duration.as_millis());
         if sleep > render_duration {
+            log::info!("sleeping for {} ms", (sleep - render_duration).as_millis());
             std::thread::sleep(sleep - render_duration);
         }
     }
