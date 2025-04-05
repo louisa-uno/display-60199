@@ -309,13 +309,13 @@ fn derive_color_from_aura(base: AuraColor, pos: Point) -> HSV {
     }
 }
 
-fn render_matrix(driver: &mut LedMatrix, data: &mut Vec<Pixel<Rgb888>>, base: AuraColor, next_update: &mut Instant, when: Instant) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
-    if *next_update > when {
-        return Ok(Some(*next_update - when))
-    }
+fn render_matrix(driver: &mut LedMatrix, data: &mut Vec<Pixel<Rgb888>>, _base: AuraColor, next_update: &mut Instant, when: Instant) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
+    let update = *next_update <= when;
 
-    let timestep = Duration::from_millis(50);
-    *next_update += timestep;
+    let timestep = Duration::from_millis(100);
+    if update {
+        *next_update += timestep;
+    }
     for point in data.iter_mut() {
         let mut px = point.clone();
         while alive(px) {
@@ -324,12 +324,12 @@ fn render_matrix(driver: &mut LedMatrix, data: &mut Vec<Pixel<Rgb888>>, base: Au
             px.0.y -= 1;
         }
 
-        if alive(*point) {
+        if update && alive(*point) {
             if random::<u8>() % 8 == 0 {
                 point.0.y += 1;
             }
         } else {
-            if random::<u8>() % 32 == 0 {
+            if update && random::<u8>() % 32 == 0 {
                 point.0.x = (random::<u8>() % (DISPLAY_WIDTH as u8)) as i32;
                 point.0.y = 0;
                 point.1 = hsv_to_rgb(derive_color_from_aura(base, point.0));
