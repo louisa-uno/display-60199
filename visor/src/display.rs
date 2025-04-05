@@ -353,6 +353,20 @@ impl Background {
             Background::Matrix(_, _, base) => { *base = new_base; },
         }
     }
+    fn count_event(&mut self) {
+        match self {
+            Background::Matrix(ref mut data, _, base) => {
+                for point in data.iter_mut() {
+                    if !alive(*point) {
+                        point.0.x = (random::<u8>() % (DISPLAY_WIDTH as u8)) as i32;
+                        point.0.y = 0;
+                        point.1 = hsv_to_rgb(derive_color_from_aura(*base, point.0));
+                        break;
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -395,6 +409,10 @@ impl<'d> Display<'d> {
 
     pub fn color(&mut self, color: ColorizerSelection) {
         self.colorizer = color;
+    }
+
+    pub fn count_event(&mut self) {
+        self.background.count_event();
     }
 
     pub fn set_aura_color(&mut self, color: AuraColor) {
