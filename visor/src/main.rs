@@ -2,6 +2,7 @@
 #![feature(bigint_helper_methods)]
 
 use std::cmp::max;
+use std::num::NonZero;
 use std::time::{Duration, Instant};
 
 use embedded_graphics::{
@@ -10,8 +11,11 @@ use embedded_graphics::{
     prelude::*,
     text::{Baseline, Text},
 };
+use esp_idf_hal::delay::TickType;
+use esp_idf_hal::gpio::*;
 use esp_idf_hal::i2c::*;
 use esp_idf_hal::prelude::*;
+use esp_idf_hal::task::notification::Notification;
 use ssd1306::{prelude::*, I2CDisplayInterface, Ssd1306};
 
 use smart_leds::SmartLedsWrite;
@@ -32,6 +36,8 @@ mod hsv_colors;
 mod image {
     include!(concat!(env!("OUT_DIR"), "/images.rs"));
 }
+
+const GEIGER_COUNTER_NOTIFICATION: u32 = 0x0000_0001;
 
 fn main() {
     esp_idf_svc::sys::link_patches();
@@ -81,16 +87,27 @@ fn main() {
     let mut aura = AuraField::new(AuraColor::Rainbow);
     log::info!("acquired ws2812 driver");
 
-    let start = Instant::now();
-    loop {
-        let render_start = Instant::now();
-        hud_display.clear(BinaryColor::Off).unwrap();
-        Text::with_baseline("Hello world!", Point::zero(), text_style, Baseline::Top)
-            .draw(&mut hud_display)
+    log::info!("initializing geiger counter input...");
+    let mut count_in = PinDriver::input(peripherals.pins.gpio10).unwrap();
+    count_in.set_interrupt_type(InterruptType::NegEdge).unwrap();
+    // This is not documented clearly. Floating appears to be the default mode for Arduino inputs,
+    // and the guides do not set any particular pull-[down,mode] so floating it shall be.
+    count_in.set_pull(Pull::Floating).unwrap();
+    let mut count: u32 = 0;
+    // prepare communication channel
+    let notification = Notification::new();
+    let waker = notification.notifier();
+
+    // register interrupt callback, here it's a closure on stack
+    unsafe {
+        count_in
+            .subscribe_nonstatic(move || {
+                waker.notify(NonZero::new(GEIGER_COUNTER_NOTIFICATION).unwrap());
+            })
             .unwrap();
-        Text::with_baseline(&format!("{}", ((Instant::now() - start).as_millis())), Point::new(0, 16), text_style, Baseline::Top)
-            .draw(&mut hud_display)
-            .unwrap();
+    }
+    count_in.enable_interrupt().unwrap();
+    log::info!("geiger counter initialized.");
 
     let start = Instant::now();
     let mut hud_update_request = true;
@@ -148,11 +165,23 @@ fn main() {
         }
 
         let render_end = Instant::now();
-        let render_duration = render_end - render_start;
-        log::info!("rendered in {} ms", render_duration.as_millis());
-        if sleep > render_duration {
-            log::info!("sleeping for {} ms", (sleep - render_duration).as_millis());
-            std::thread::sleep(sleep - render_duration);
+        let mut render_duration = render_end - render_start;
+        while sleep > render_duration {
+            // Handle interrupt messages.
+            if let Some(bits) = notification.wait(TickType::new_millis((sleep - render_duration).as_millis().try_into().unwrap()).into()) {
+                if bits.get() & GEIGER_COUNTER_NOTIFICATION != 0 {
+                    count_in.enable_interrupt().unwrap();
+
+                    count += 1;
+
+                    // Display on visor.
+                    display.count_event();
+                    // Display on HUD.
+                    hud_update_request = true;
+                }
+            }
+
+            render_duration = Instant::now() - render_start;
         }
     }
 }
