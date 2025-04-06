@@ -305,8 +305,12 @@ pub enum InternalAnimation {
         width: u8,
         speed: u8,
     },
-    Sort(self::sort::Sort, Duration),
     Boot(BootState),
+    Cyclon {
+        wait_interval: u8,
+        scroll_speed: u8,
+    },
+    Sort(self::sort::Sort, Duration),
     BadApple,
     GeigerCounter,
     Spiral,
@@ -560,6 +564,10 @@ impl<'d> Display<'d> {
             Animation::Wink => InternalAnimation::Wink,
             Animation::Bubblesort => InternalAnimation::Sort(self::sort::Sort::new_bubble(), Duration::ZERO),
             Animation::Quicksort => InternalAnimation::Sort(self::sort::Sort::new_quick(), Duration::ZERO),
+            Animation::Cyclon => InternalAnimation::Cyclon {
+                wait_interval: 110,
+                scroll_speed: 1,
+            },
             Animation::BadApple => InternalAnimation::BadApple,
             Animation::Boot => InternalAnimation::Boot(BootState::Sort(self::sort::Sort::new_bubble(), Duration::ZERO)),
             Animation::GeigerCounter => InternalAnimation::GeigerCounter,
@@ -738,6 +746,12 @@ fn display_anim<C : Colorizer<Color = Rgb888> + Clone>(
             colorized(color.clone(), &text2).draw(&mut target)?;
 
             Ok((None, Some(Duration::from_millis(*speed as _))))
+        }
+        InternalAnimation::Cyclon { wait_interval, scroll_speed, } => {
+            let width: i32 = DISPLAY_WIDTH;
+            let offset: i32 = width - ((since_start.as_millis() as i32 * *scroll_speed as i32 / *wait_interval as i32) % (width * 2));
+            colored_image(RED, &crate::image::EYE_SOLID, Point::new(offset.abs(), 5)).draw(driver)?;
+            Ok((None, Some(Duration::from_millis(*wait_interval as _))))
         }
         InternalAnimation::Sort(state, next_step) => {
             display_sort_state(driver, state, color)?;
@@ -945,6 +959,12 @@ fn display_expr<C: Colorizer<Color = Rgb888> + Clone>(driver: &mut LedMatrix, ex
         }
         Expression::Carbo => {
             colorized_image(color.clone(), &crate::image::CARBO, Point::new(8, 1)).draw(driver)?;
+        }
+        Expression::UwU => {
+            colorized_image(color.clone(), &crate::image::UWU, Point::new(0, 0)).draw(driver)?;
+        }
+        Expression::OwO => {
+            colorized_image(color.clone(), &crate::image::OWO, Point::new(0, 0)).draw(driver)?;
         }
         Expression::Neocat => {
             bicolored_image(BLACK, YELLOW, &crate::image::NEOCAT, Point::new(0, 0)).draw(driver)?;
