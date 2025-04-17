@@ -16,6 +16,7 @@ use ws2812_esp32_rmt_driver::Ws2812Esp32RmtDriverError;
 
 use crate::colors::{BLACK, GREEN, PURPLE, RED, hsv_to_rgb, shift_color};
 use crate::hsv_colors;
+use crate::sensors::Sensors;
 
 mod sort;
 
@@ -252,6 +253,7 @@ pub enum InternalAnimation {
     Sort(self::sort::Sort, Duration),
     Boot(BootState),
     BadApple,
+    GeigerCounter,
 }
 
 #[derive(Clone, PartialEq)]
@@ -433,6 +435,7 @@ impl<'d> Display<'d> {
             Animation::Quicksort => InternalAnimation::Sort(self::sort::Sort::new_quick(), Duration::ZERO),
             Animation::BadApple => InternalAnimation::BadApple,
             Animation::Boot => InternalAnimation::Boot(BootState::Sort(self::sort::Sort::new_bubble(), Duration::ZERO)),
+            Animation::GeigerCounter => InternalAnimation::GeigerCounter,
         };
         self.current_display = CurrentDisplay::Animation(anim, Instant::now());
     }
@@ -486,16 +489,16 @@ impl<'d> Display<'d> {
         )
     }
 
-    pub fn render(&mut self, when: Instant) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
+    pub fn render(&mut self, sensors: &Sensors) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
         self.ws2812_driver.clear_with_black()?;
-        let bg_sleep = self.background.render(&mut self.ws2812_driver, when)?;
+        let bg_sleep = self.background.render(&mut self.ws2812_driver, sensors.timer)?;
         let fg_sleep = match &mut self.current_display {
             CurrentDisplay::Expression(expr) => {
                 display_expr(&mut self.ws2812_driver, *expr, self.colorizer)?;
                 None
             }
             CurrentDisplay::Animation(anim, from_when) => {
-                let (next_state, sleep) = display_anim(&mut self.ws2812_driver, anim, when - *from_when, self.colorizer)?;
+                let (next_state, sleep) = display_anim(&mut self.ws2812_driver, anim, sensors.timer - *from_when, sensors, self.colorizer)?;
                 if let Some(next_state) = next_state {
                     self.current_display = next_state;
                 }
@@ -560,6 +563,7 @@ fn display_anim<C : Colorizer<Color = Rgb888> + Clone>(
     driver: &mut LedMatrix,
     anim: &mut InternalAnimation,
     since_start: Duration,
+    sensors: &Sensors,
     color: C,
 ) -> Result<(Option<CurrentDisplay>, Option<Duration>), Ws2812Esp32RmtDriverError> {
     match anim {
@@ -689,6 +693,24 @@ fn display_anim<C : Colorizer<Color = Rgb888> + Clone>(
                 Point::new(5, 0),
             ).draw(driver)?;
             Ok((None, Some(Duration::from_millis(ms_per_frame.into()))))
+        }
+        InternalAnimation::GeigerCounter => {
+            let mBq = sensors.mBq();
+            // < 1000 mBq fits on one line;
+            // < 1000_000 mBq fits on two lines.
+            if mBq < 1000 {
+                let text = format!("{}mBq", mBq);
+                display_text(driver, &text, SMALL_TEXT, color)?;
+            } else if mBq < 1000_000 {
+                let text = format!("{}", mBq);
+                display_text_two_lines(driver, &text, "mBq", SMALL_TEXT, color)?;
+            } else { // if mBq < 1000_000_000 {
+                let text = format!("{}", mBq / 1000_000);
+                display_text_two_lines(driver, &text, "kBq", SMALL_TEXT, color)?;
+            }
+
+            // Rely on the counter interrupt to wake up the display.
+            Ok((None, None))
         }
     }
 }

@@ -25,7 +25,7 @@ use visor_common::{
     Animation, AuraColor, DisplayMessage, BRIGHTNESS_DEFAULT, BRIGHTNESS_MAX, BRIGHTNESS_MIN,
 };
 
-use self::{aura::*, ble::*, display::*};
+use self::{aura::*, ble::*, display::*, sensors::*};
 
 mod aura;
 mod ble;
@@ -36,6 +36,7 @@ mod hsv_colors;
 mod image {
     include!(concat!(env!("OUT_DIR"), "/images.rs"));
 }
+mod sensors;
 
 const GEIGER_COUNTER_NOTIFICATION: u32 = 0x0000_0001;
 
@@ -93,7 +94,6 @@ fn main() {
     // This is not documented clearly. Floating appears to be the default mode for Arduino inputs,
     // and the guides do not set any particular pull-[down,mode] so floating it shall be.
     count_in.set_pull(Pull::Floating).unwrap();
-    let mut count: u32 = 0;
     // prepare communication channel
     let notification = Notification::new();
     let waker = notification.notifier();
@@ -109,11 +109,13 @@ fn main() {
     count_in.enable_interrupt().unwrap();
     log::info!("geiger counter initialized.");
 
-    let start = Instant::now();
+    // The `sensors` structure shall hold the sensor data (also used for drawing).
+    let mut sensors = Sensors::new();
     let mut hud_update_request = true;
 
     loop {
         let render_start = Instant::now();
+        sensors.timer = render_start;
 
         // Bluetooth handling.
         while let Ok(m) = bt.data_rx.try_recv() {
@@ -139,7 +141,7 @@ fn main() {
         let pixels = std::iter::repeat(color).take(1);
         ws2812.write(pixels).unwrap();
         let sleep = max(
-            display.render(Instant::now()).unwrap().unwrap_or(Duration::from_millis(1000)),
+            display.render(&sensors).unwrap().unwrap_or(Duration::from_millis(1000)),
             Duration::from_millis(40),
         );
 
@@ -147,21 +149,23 @@ fn main() {
         if hud_update_request {
             hud_update_request = false;
 
+            /*
             hud_display.clear(BinaryColor::Off).unwrap();
             Text::with_baseline("Hello world!", Point::zero(), text_style, Baseline::Top)
                 .draw(&mut hud_display)
                 .unwrap();
-            Text::with_baseline(&format!("{}", (Instant::now() - start).as_millis()), Point::new(0, 16), text_style, Baseline::Top)
+            Text::with_baseline(&format!("{}", sensors.uptime().as_millis()), Point::new(0, 16), text_style, Baseline::Top)
                 .draw(&mut hud_display)
                 .unwrap();
             Text::with_baseline(
-                    &format!("{}mBq", count as u128 * 1000_000 / (1 + (Instant::now() - start).as_millis())),
+                    &format!("{}mBq", sensors.mBq()),
                     Point::new(0, 32),
                     text_style,
                     Baseline::Top)
                 .draw(&mut hud_display)
                 .unwrap();
             hud_display.flush().unwrap();
+            */
         }
 
         let render_end = Instant::now();
@@ -172,7 +176,7 @@ fn main() {
                 if bits.get() & GEIGER_COUNTER_NOTIFICATION != 0 {
                     count_in.enable_interrupt().unwrap();
 
-                    count += 1;
+                    sensors.count();
 
                     // Display on visor.
                     display.count_event();

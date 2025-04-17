@@ -41,6 +41,7 @@ pub enum Animation {
     Quicksort,
     BadApple,
     Boot,
+    GeigerCounter,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, FromRepr, IntoStaticStr)]
