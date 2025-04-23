@@ -17,7 +17,7 @@ use rand::random;
 use visor_common::{Animation, AuraColor, BackgroundAnimation, ColorizerSelection, Expression, TextDecoration};
 use ws2812_esp32_rmt_driver::Ws2812Esp32RmtDriverError;
 
-use crate::colors::{BLACK, GREEN, PURPLE, RED, hsv_to_rgb, shift_color};
+use crate::colors::{BLACK, GREEN, PURPLE, RED, Blend, hsv_to_rgb, shift_color};
 use crate::hsv_colors;
 use crate::sensors::Sensors;
 
@@ -309,6 +309,7 @@ pub enum InternalAnimation {
     Boot(BootState),
     BadApple,
     GeigerCounter,
+    Spiral,
 }
 
 #[derive(Clone, PartialEq)]
@@ -547,6 +548,7 @@ impl<'d> Display<'d> {
             Animation::BadApple => InternalAnimation::BadApple,
             Animation::Boot => InternalAnimation::Boot(BootState::Sort(self::sort::Sort::new_bubble(), Duration::ZERO)),
             Animation::GeigerCounter => InternalAnimation::GeigerCounter,
+            Animation::Spiral => InternalAnimation::Spiral,
         };
         self.current_display = CurrentDisplay::Animation(anim, Instant::now());
     }
@@ -822,6 +824,30 @@ fn display_anim<C : Colorizer<Color = Rgb888> + Clone>(
 
             // Rely on the counter interrupt to wake up the display.
             Ok((None, None))
+        }
+        InternalAnimation::Spiral => {
+            for x in 0..DISPLAY_WIDTH {
+                for y in 0..DISPLAY_HEIGHT {
+                    let pt = Point::new(x, y);
+                    let ox = x - DISPLAY_WIDTH / 2;
+                    let oy = y - DISPLAY_HEIGHT / 2;
+                    let r2 = FixedI64::<U32>::from_num((ox * ox + oy * oy).isqrt());
+                    let theta = atan2(FixedI64::<U32>::from_num(oy), FixedI64::<U32>::from_num(ox));
+
+                    let arm_count = 6;
+                    let arm_width_factor = 3;
+                    let rotation_factor = -200;
+                    let gradient_frac = sin(
+                        theta * arm_count +
+                        r2 / arm_width_factor +
+                        FixedI64::<U32>::from_num(since_start.as_millis() as u32) / rotation_factor
+                    );
+                    let gradient_full = ((gradient_frac + FixedI64::<U32>::from_num(1)) * 128).saturating_to_num::<u8>();
+
+                    Pixel(pt, color.gradient(gradient_full)).draw(driver)?;
+                }
+            }
+            Ok((None, Some(Duration::from_millis(100))))
         }
     }
 }

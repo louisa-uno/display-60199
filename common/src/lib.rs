@@ -42,6 +42,7 @@ pub enum Animation {
     BadApple,
     Boot,
     GeigerCounter,
+    Spiral,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, FromRepr, IntoStaticStr)]

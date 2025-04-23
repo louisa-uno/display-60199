@@ -99,3 +99,24 @@ pub fn shift_color(base: HSV) -> HSV {
         random_offset_saturating(base.v, 64),
     )
 }
+
+pub trait Blend {
+    fn blend(&self, other: &Self, value: u8) -> Self;
+}
+
+impl Blend for HSV {
+    fn blend(&self, other: &Self, value: u8) -> Self {
+        hsv_interpolate(*self, *other, value)
+    }
+}
+
+impl Blend for Rgb888 {
+    fn blend(&self, other: &Self, value: u8) -> Self {
+        // TODO: implement `rgb_to_hsv` so we can do:
+        //  hsv_to_rgb(hsv_interpolate(rgb_to_hsv(*self), rgb_to_hsv(*other), value))
+        // which will give a nicer gradient.
+        let mut out = ColorRGB::new(self.r(), self.g(), self.b());
+        out.blend(ColorRGB::new(other.r(), other.g(), other.b()), value);
+        Rgb888::new(out.r, out.g, out.b)
+    }
+}
