@@ -5,6 +5,7 @@ use std::cmp::max;
 use std::num::NonZero;
 use std::time::{Duration, Instant};
 
+use display_interface::DisplayError;
 use embedded_graphics::{
     mono_font::{ascii::FONT_6X10, MonoTextStyleBuilder},
     pixelcolor::BinaryColor,
@@ -14,9 +15,12 @@ use embedded_graphics::{
 use esp_idf_hal::delay::TickType;
 use esp_idf_hal::gpio::*;
 use esp_idf_hal::i2c::*;
+use esp_idf_hal::peripheral::Peripheral;
 use esp_idf_hal::prelude::*;
 use esp_idf_hal::task::notification::Notification;
+use esp_idf_hal::sys::EspError;
 use ssd1306::{prelude::*, I2CDisplayInterface, Ssd1306};
+use ssd1306::mode::BufferedGraphicsMode;
 
 use smart_leds::SmartLedsWrite;
 use ws2812_esp32_rmt_driver::Ws2812Esp32Rmt;
@@ -40,6 +44,29 @@ mod sensors;
 
 const GEIGER_COUNTER_NOTIFICATION: u32 = 0x0000_0001;
 
+fn init_i2c<'d>(
+        i2c: impl Peripheral<P: I2c> + 'd,
+        sda: impl Peripheral<P = impl InputPin + OutputPin> + 'd,
+        scl: impl Peripheral<P = impl InputPin + OutputPin> + 'd,
+    ) -> Result<I2cDriver<'d>, EspError> {
+    let config = I2cConfig::new().baudrate(400.kHz().into());
+    I2cDriver::new(i2c, sda, scl, &config)
+}
+
+fn init_hud<'a, 'd>(i2c: &'a mut I2cDriver<'d>) -> Result<Ssd1306<I2CInterface<&'a mut I2cDriver<'d>>, DisplaySize128x64, BufferedGraphicsMode<DisplaySize128x64>>, DisplayError> {
+    let interface = I2CDisplayInterface::new(i2c);
+    let mut hud_display = Ssd1306::new(
+        interface,
+        DisplaySize128x64,
+        DisplayRotation::Rotate0,
+    ).into_buffered_graphics_mode();
+    hud_display.init()?;
+
+    hud_display.clear(BinaryColor::Off)?;
+    hud_display.flush()?;
+    Ok(hud_display)
+}
+
 fn main() {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
@@ -55,26 +82,23 @@ fn main() {
     let i2c = peripherals.i2c0;
     let sda = peripherals.pins.gpio5;
     let scl = peripherals.pins.gpio6;
-
-    let config = I2cConfig::new().baudrate(400.kHz().into());
-    let i2c = I2cDriver::new(i2c, sda, scl, &config).unwrap();
-
-    let interface = I2CDisplayInterface::new(i2c);
-    let mut hud_display = Ssd1306::new(
-        interface,
-        DisplaySize128x64,
-        DisplayRotation::Rotate0,
-    ).into_buffered_graphics_mode();
-    hud_display.init().unwrap();
+    let mut i2c_driver = init_i2c(i2c, sda, scl).unwrap();
+    let mut hud_display =
+        match init_hud(&mut i2c_driver) {
+            Ok(hud) => {
+                log::info!("i2c hud_display initialized.");
+                Some(hud)
+            },
+            Err(e) => {
+                log::warn!("failed to initialize hud: {:?}", e);
+                None
+            },
+        };
 
     let text_style = MonoTextStyleBuilder::new()
         .font(&FONT_6X10)
         .text_color(BinaryColor::On)
         .build();
-
-    hud_display.clear(BinaryColor::Off).unwrap();
-    hud_display.flush().unwrap();
-    log::info!("i2c hud_display initialized.");
 
     log::info!("initializing ws2812 display...");
     let display_pin = peripherals.pins.gpio0;
@@ -150,23 +174,23 @@ fn main() {
         if hud_update_request {
             hud_update_request = false;
 
-            /*
-            hud_display.clear(BinaryColor::Off).unwrap();
-            Text::with_baseline("Hello world!", Point::zero(), text_style, Baseline::Top)
-                .draw(&mut hud_display)
-                .unwrap();
-            Text::with_baseline(&format!("{}", sensors.uptime().as_millis()), Point::new(0, 16), text_style, Baseline::Top)
-                .draw(&mut hud_display)
-                .unwrap();
-            Text::with_baseline(
-                    &format!("{}mBq", sensors.mBq()),
-                    Point::new(0, 32),
-                    text_style,
-                    Baseline::Top)
-                .draw(&mut hud_display)
-                .unwrap();
-            hud_display.flush().unwrap();
-            */
+            if let Some(ref mut hud_display) = hud_display {
+                hud_display.clear(BinaryColor::Off).unwrap();
+                Text::with_baseline("Hello world!", Point::zero(), text_style, Baseline::Top)
+                    .draw(hud_display)
+                    .unwrap();
+                Text::with_baseline(&format!("{}", sensors.uptime().as_millis()), Point::new(0, 16), text_style, Baseline::Top)
+                    .draw(hud_display)
+                    .unwrap();
+                Text::with_baseline(
+                        &format!("{}mBq", sensors.mBq()),
+                        Point::new(0, 32),
+                        text_style,
+                        Baseline::Top)
+                    .draw(hud_display)
+                    .unwrap();
+                hud_display.flush().unwrap();
+            }
         }
 
         let render_end = Instant::now();
