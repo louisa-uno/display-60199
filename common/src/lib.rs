@@ -82,6 +82,16 @@ pub enum AuraColor {
     Rainbow,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, FromRepr, IntoStaticStr)]
+#[repr(u8)]
+#[strum(serialize_all = "snake_case")]
+pub enum BackgroundAnimation {
+    Matrix,
+    PrideFlags,
+    SineWave,
+}
+
+
 #[derive(Debug, Clone)]
 pub enum DisplayMessage {
     Expression(Expression),
@@ -89,6 +99,7 @@ pub enum DisplayMessage {
     Text(TextDecoration, String),
     Color(ColorizerSelection),
     Aura(AuraColor),
+    BackgroundAnimation(BackgroundAnimation),
 }
 
 impl DisplayMessage {
@@ -103,6 +114,7 @@ impl DisplayMessage {
             },
             Self::Color(color) => vec![3, *color as _],
             Self::Aura(color) => vec![4, *color as _],
+            Self::BackgroundAnimation(anim) => vec![5, *anim as _],
         }
     }
 
@@ -129,6 +141,10 @@ impl DisplayMessage {
                 .get(1)
                 .and_then(|b| AuraColor::from_repr(*b))
                 .map(Self::Aura),
+            Some(5) => data
+                .get(1)
+                .and_then(|b| BackgroundAnimation::from_repr(*b))
+                .map(Self::BackgroundAnimation),
             Some(_) | None => None,
         }
     }

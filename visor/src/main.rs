@@ -132,6 +132,7 @@ fn main() {
                         display.set_aura_color(color);
                         aura.set_base(color);
                     },
+                    DisplayMessage::BackgroundAnimation(anim) => display.background(anim),
                 },
             }
         }

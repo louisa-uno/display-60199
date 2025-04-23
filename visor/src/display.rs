@@ -1,6 +1,7 @@
 use std::cmp::min;
 use std::time::{Duration, Instant};
 use cichlid::HSV;
+use cordic::{atan2, sin};
 use embedded_graphics::{
     image::ImageRaw,
     mono_font::MonoTextStyle,
@@ -10,8 +11,10 @@ use embedded_graphics::{
     text::{renderer::TextRenderer, Baseline, Text},
 };
 use esp_idf_hal::{gpio::OutputPin, peripheral::Peripheral, rmt::RmtChannel};
+use fixed::types::extra::U32;
+use fixed::FixedI64;
 use rand::random;
-use visor_common::{Animation, AuraColor, ColorizerSelection, Expression, TextDecoration};
+use visor_common::{Animation, AuraColor, BackgroundAnimation, ColorizerSelection, Expression, TextDecoration};
 use ws2812_esp32_rmt_driver::Ws2812Esp32RmtDriverError;
 
 use crate::colors::{BLACK, GREEN, PURPLE, RED, hsv_to_rgb, shift_color};
@@ -311,6 +314,8 @@ pub enum InternalAnimation {
 #[derive(Clone, PartialEq)]
 enum Background {
     Matrix(Vec<Pixel<Rgb888>>, Instant, AuraColor),
+    PrideFlags,
+    SineWave(Instant),
 }
 
 fn alive(px: Pixel<Rgb888>) -> bool {
@@ -324,43 +329,49 @@ fn fade(color: Rgb888, steps: u8) -> Rgb888 {
 }
 
 fn derive_color_from_aura(base: AuraColor, pos: Point) -> HSV {
+    let mut offset = pos.x + pos.y;
     match base {
             AuraColor::Pride => {
-                if pos.x < 4 {
-                    shift_color(hsv_colors::NB_YELLOW)
-                } else if pos.x < 8 {
-                    shift_color(hsv_colors::NB_WHITE)
-                } else if pos.x < 12 {
-                    shift_color(hsv_colors::NB_PURPLE)
-                } else if pos.x < 16 {
-                    shift_color(hsv_colors::NB_BLACK)
-                } else if pos.x < 16 + 3 {
-                    shift_color(hsv_colors::TRANS_BLUE)
-                } else if pos.x < 16 + 6 {
-                    shift_color(hsv_colors::TRANS_PINK)
-                } else if pos.x < 16 + 10 {
-                    shift_color(hsv_colors::TRANS_WHITE)
-                } else if pos.x < 16 + 13 {
-                    shift_color(hsv_colors::TRANS_PINK)
-                } else { // if pos.x < 16 + 16
-                    shift_color(hsv_colors::TRANS_BLUE)
+                // This is for wrapping around the NB flag from horizontal on the top to vertical
+                // on the right side.
+                if offset >= DISPLAY_WIDTH {
+                    offset = 31 - (offset - 31);
+                }
+                if offset < 3 {
+                    hsv_colors::TRANS_BLUE
+                } else if offset < 6 {
+                    hsv_colors::TRANS_PINK
+                } else if offset < 10 {
+                    hsv_colors::TRANS_WHITE
+                } else if offset < 13 {
+                    hsv_colors::TRANS_PINK
+                } else if offset < 16 {
+                    hsv_colors::TRANS_BLUE
+                } else if offset < 16 + 4 {
+                    hsv_colors::NB_BLACK
+                } else if offset < 16 + 8 {
+                    hsv_colors::NB_PURPLE
+                } else if offset < 16 + 12 {
+                    hsv_colors::NB_WHITE
+                } else { // if offset < 16 + 16
+                    hsv_colors::NB_YELLOW
                 }
             }
 
-            AuraColor::White => shift_color(hsv_colors::WHITE),
-            AuraColor::Pink => shift_color(hsv_colors::PINK),
-            AuraColor::Red => shift_color(hsv_colors::RED),
-            AuraColor::Orange => shift_color(hsv_colors::ORANGE),
-            AuraColor::Yellow => shift_color(hsv_colors::YELLOW),
-            AuraColor::Green => shift_color(hsv_colors::GREEN),
-            AuraColor::Cyan => shift_color(hsv_colors::CYAN),
-            AuraColor::Blue => shift_color(hsv_colors::BLUE),
-            AuraColor::Purple => shift_color(hsv_colors::PURPLE),
-            AuraColor::Brown => shift_color(hsv_colors::BROWN),
+            AuraColor::White => hsv_colors::WHITE,
+            AuraColor::Pink => hsv_colors::PINK,
+            AuraColor::Red => hsv_colors::RED,
+            AuraColor::Orange => hsv_colors::ORANGE,
+            AuraColor::Yellow => hsv_colors::YELLOW,
+            AuraColor::Green => hsv_colors::GREEN,
+            AuraColor::Cyan => hsv_colors::CYAN,
+            AuraColor::Blue => hsv_colors::BLUE,
+            AuraColor::Purple => hsv_colors::PURPLE,
+            AuraColor::Brown => hsv_colors::BROWN,
 
             AuraColor::Black => hsv_colors::BLACK,
 
-            AuraColor::Rainbow => HSV::new((pos.x as u8) << 4, 255, 255),
+            AuraColor::Rainbow => HSV::new((offset as u8) << 4, 255, 255),
     }
 }
 
@@ -387,25 +398,60 @@ fn render_matrix(driver: &mut LedMatrix, data: &mut Vec<Pixel<Rgb888>>, base: Au
             if update && random::<u8>() % 32 == 0 {
                 point.0.x = (random::<u8>() % (DISPLAY_WIDTH as u8)) as i32;
                 point.0.y = 0;
-                point.1 = hsv_to_rgb(derive_color_from_aura(base, point.0));
+                point.1 = hsv_to_rgb(shift_color(derive_color_from_aura(base, point.0)));
             }
         }
     }
     Ok(Some(*next_update - when))
 }
 
+fn render_pride_flags(driver: &mut LedMatrix, base: AuraColor) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
+    for y in 0..DISPLAY_HEIGHT {
+        let pt = Point::new(0, y);
+        Pixel(pt, hsv_to_rgb(derive_color_from_aura(base, pt))).draw(driver)?;
+
+        let pt = Point::new(DISPLAY_WIDTH-1, y);
+        Pixel(pt, hsv_to_rgb(derive_color_from_aura(base, pt))).draw(driver)?;
+    }
+    Ok(None)
+}
+
+/// x / x_scale should be one period.
+fn sin_approx(x: i32, x_scale: i32, y_scale: i32) -> i32 {
+    // Rescale x so a period is between 0 and 2 pi
+    let rescaled_x = FixedI64::<U32>::from_num(x) / FixedI64::<U32>::from_num(x_scale) * FixedI64::TAU;
+    (sin(rescaled_x) * FixedI64::<U32>::from_num(y_scale)).to_num()
+}
+
+fn render_sine_wave(driver: &mut LedMatrix, base: AuraColor, start: Instant, when: Instant) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
+    for x in 0..DISPLAY_WIDTH {
+        let y = sin_approx(x * 200 - (when - start).as_millis() as i32, DISPLAY_WIDTH / 2 * 200, DISPLAY_HEIGHT/4) + DISPLAY_HEIGHT/2;
+        let pt = Point::new(x, y);
+        Pixel(pt, hsv_to_rgb(derive_color_from_aura(base, pt))).draw(driver)?;
+    }
+
+    Ok(Some(Duration::from_millis(100)))
+}
+
 impl Background {
     pub fn new_matrix(base: AuraColor) -> Self {
         Background::Matrix(vec![Pixel(Point::zero(), BLACK); 48], Instant::now(), base)
     }
-    pub fn render(&mut self, driver: &mut LedMatrix, when: Instant) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
+    pub fn new_sine_wave() -> Self {
+        Background::SineWave(Instant::now())
+    }
+
+    pub fn render(&mut self, driver: &mut LedMatrix, when: Instant, base: AuraColor) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
         match self {
             Background::Matrix(ref mut data, ref mut next_update, ref base) => render_matrix(driver, data, *base, next_update, when),
+            Background::PrideFlags => render_pride_flags(driver, base),
+            Background::SineWave(ref start) => render_sine_wave(driver, base, *start, when),
         }
     }
     fn set_base(&mut self, new_base: AuraColor) {
         match self {
             Background::Matrix(_, _, base) => { *base = new_base; },
+            _ => {},
         }
     }
     fn count_event(&mut self) {
@@ -420,6 +466,7 @@ impl Background {
                     }
                 }
             }
+            _ => {}, // TODO: interesting features here?
         }
     }
 }
@@ -434,6 +481,7 @@ enum CurrentDisplay {
 
 pub struct Display<'d> {
     ws2812_driver: LedMatrix<'d>,
+    aura: AuraColor,
     background: Background,
     current_display: CurrentDisplay,
     colorizer: ColorizerSelection,
@@ -450,6 +498,7 @@ impl<'d> Display<'d> {
             ws2812_driver: ws2812,
             current_display: CurrentDisplay::Expression(Expression::EyesOpen),
             colorizer: ColorizerSelection::Green,
+            aura: AuraColor::Rainbow,
             background: Background::new_matrix(AuraColor::Rainbow),
         })
     }
@@ -462,6 +511,15 @@ impl<'d> Display<'d> {
         self.current_display = CurrentDisplay::Expression(expression);
     }
 
+    pub fn background(&mut self, anim: BackgroundAnimation) {
+        let bg = match anim {
+            BackgroundAnimation::Matrix => Background::new_matrix(self.aura),
+            BackgroundAnimation::PrideFlags => Background::PrideFlags,
+            BackgroundAnimation::SineWave => Background::new_sine_wave(),
+        };
+        self.background = bg;
+    }
+
     pub fn color(&mut self, color: ColorizerSelection) {
         self.colorizer = color;
     }
@@ -472,6 +530,7 @@ impl<'d> Display<'d> {
 
     pub fn set_aura_color(&mut self, color: AuraColor) {
         self.background.set_base(color);
+        self.aura = color;
     }
 
     pub fn animation(&mut self, animation: Animation) {
@@ -543,7 +602,7 @@ impl<'d> Display<'d> {
 
     pub fn render(&mut self, sensors: &Sensors) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
         self.ws2812_driver.clear_with_black()?;
-        let bg_sleep = self.background.render(&mut self.ws2812_driver, sensors.timer)?;
+        let bg_sleep = self.background.render(&mut self.ws2812_driver, sensors.timer, self.aura)?;
         let fg_sleep = match &mut self.current_display {
             CurrentDisplay::Expression(expr) => {
                 display_expr(&mut self.ws2812_driver, *expr, self.colorizer)?;
