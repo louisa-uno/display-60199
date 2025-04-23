@@ -52,6 +52,7 @@ pub trait Colorizer {
     type Color;
 
     fn map(&self, p: Pixel<BinaryColor>) -> Self::Color;
+    fn gradient(&self, value: u8) -> Self::Color;
 }
 
 /// Draw target for `ColoredBitmap`, used to implement `Drawable` by redirecting the display.
@@ -154,31 +155,65 @@ where
 }
 
 #[derive(Clone)]
-struct MapColorizer<C, F>
-where
-    F: Fn(Pixel<BinaryColor>) -> C,
-{
-    map: F,
+struct ConstColorizer<C> {
+    on: C,
+    off: C,
 }
 
-impl<C, F> Colorizer for MapColorizer<C, F>
+impl<C> Colorizer for ConstColorizer<C>
 where
-    C: PixelColor,
-    F: Fn(Pixel<BinaryColor>) -> C,
+    C: PixelColor + Blend,
 {
     type Color = C;
 
-    fn map(&self, pixel: Pixel<BinaryColor>) -> C {
-        (self.map)(pixel)
+    fn map(&self, px: Pixel<BinaryColor>) -> C {
+        if px.1.is_on() { self.on } else { self.off }
+    }
+
+    fn gradient(&self, value: u8) -> C {
+        self.off.blend(&self.on, value)
     }
 }
 
 /// Colorizer that maps each on or off pixel to each respective color.
 pub fn colorize_const<C>(on: C, off: C) -> impl Colorizer<Color = C> + Clone
 where
-    C: PixelColor,
+    C: PixelColor + Blend,
 {
-    MapColorizer { map: move |px| if px.1.is_on() { on } else { off } }
+    ConstColorizer { on: on, off: off }
+}
+
+#[derive(Clone)]
+struct FadeIn<C> {
+    colorizer: C,
+    intensity: u8,
+}
+
+impl<C> Colorizer for FadeIn<C>
+where
+    C: Colorizer<Color = Rgb888>
+{
+    type Color = Rgb888;
+
+    fn map(&self, px: Pixel<BinaryColor>) -> Self::Color {
+        let color = self.colorizer.map(px);
+        Rgb888::new(
+            // The high byte of multiplication is a convenient interpolation on the scale [0, 256[.
+            (color.r().widening_mul(self.intensity)).1,
+            (color.g().widening_mul(self.intensity)).1,
+            (color.b().widening_mul(self.intensity)).1,
+        )
+    }
+
+    fn gradient(&self, value: u8) -> Self::Color {
+        let color = self.colorizer.gradient(value);
+        Rgb888::new(
+            // The high byte of multiplication is a convenient interpolation on the scale [0, 256[.
+            (color.r().widening_mul(self.intensity)).1,
+            (color.g().widening_mul(self.intensity)).1,
+            (color.b().widening_mul(self.intensity)).1,
+        )
+    }
 }
 
 /// Colorizer that fades in from black to full color.
@@ -186,20 +221,18 @@ pub fn fade_in<C>(colorizer: C, intensity: u8) -> impl Colorizer<Color = Rgb888>
 where
     C: Colorizer<Color = Rgb888> + Clone,
 {
-    MapColorizer { map: move |px| {
-        let color = colorizer.map(px);
-        Rgb888::new(
-            // The high byte of multiplication is a convenient interpolation on the scale [0, 256[.
-            (color.r().widening_mul(intensity)).1,
-            (color.g().widening_mul(intensity)).1,
-            (color.b().widening_mul(intensity)).1,
-        )
-    }}
+    FadeIn { colorizer: colorizer, intensity: intensity }
 }
 
-/// Colorizer that maps each on or off pixel to each respective color.
-pub const fn colorize_rainbow() -> impl Colorizer<Color = Rgb888> + Clone {
-    MapColorizer { map: move |px|
+#[derive(Clone)]
+struct Rainbow {
+}
+
+impl Colorizer for Rainbow
+{
+    type Color = Rgb888;
+
+    fn map(&self, px: Pixel<BinaryColor>) -> Self::Color {
         if px.1.is_on() {
             let pos = px.0;
             let hue = pos.x * 24 + pos.y * 8;
@@ -209,6 +242,16 @@ pub const fn colorize_rainbow() -> impl Colorizer<Color = Rgb888> + Clone {
             BLACK
         }
     }
+
+    fn gradient(&self, hue: u8) -> Self::Color {
+        hsv_to_rgb(cichlid::HSV::new(hue, 255, 255))
+    }
+}
+
+
+/// Colorizer that maps each on or off pixel to each respective color.
+pub const fn colorize_rainbow() -> impl Colorizer<Color = Rgb888> + Clone {
+    Rainbow { }
 }
 
 impl Colorizer for ColorizerSelection {
@@ -220,6 +263,15 @@ impl Colorizer for ColorizerSelection {
             ColorizerSelection::Purple => colorize_const(PURPLE, BLACK).map(pixel),
             ColorizerSelection::Red => colorize_const(RED, BLACK).map(pixel),
             ColorizerSelection::Rainbow => colorize_rainbow().map(pixel),
+        }
+    }
+
+    fn gradient(&self, hue: u8) -> Self::Color {
+         match self {
+            ColorizerSelection::Green => colorize_const(GREEN, BLACK).gradient(hue),
+            ColorizerSelection::Purple => colorize_const(PURPLE, BLACK).gradient(hue),
+            ColorizerSelection::Red => colorize_const(RED, BLACK).gradient(hue),
+            ColorizerSelection::Rainbow => colorize_rainbow().gradient(hue),
         }
     }
 }
