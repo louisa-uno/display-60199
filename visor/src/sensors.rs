@@ -12,6 +12,9 @@ pub struct Sensors {
     pub geiger_start: Instant,
     /// Number of Geiger counter clicks since `start_time`.
     pub geiger_count: u32,
+
+    /// Volume measurement (as max difference between average and max amplitude).
+    pub volume: u16,
 }
 
 impl Sensors {
@@ -23,6 +26,7 @@ impl Sensors {
             timer: now,
             geiger_start: now,
             geiger_count: 0,
+            volume: 0,
         }
     }
 

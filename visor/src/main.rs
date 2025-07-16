@@ -12,6 +12,7 @@ use embedded_graphics::{
     prelude::*,
     text::{Baseline, Text},
 };
+use esp_idf_hal::adc::{AdcContConfig, AdcContDriver, AdcMeasurement, Attenuated};
 use esp_idf_hal::delay::TickType;
 use esp_idf_hal::gpio::*;
 use esp_idf_hal::i2c::*;
@@ -67,7 +68,8 @@ fn init_hud<'a, 'd>(i2c: &'a mut I2cDriver<'d>) -> Result<Ssd1306<I2CInterface<&
     Ok(hud_display)
 }
 
-fn main() {
+fn main() -> Result<(), EspError> {
+
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
     log::info!("beep~");
@@ -133,6 +135,18 @@ fn main() {
     count_in.enable_interrupt().unwrap();
     log::info!("geiger counter initialized.");
 
+    log::info!("Initializing ADC.");
+    let config = AdcContConfig::default();
+
+    let adc_1_channel_0 = Attenuated::db11(peripherals.pins.gpio4);
+    let mut adc = AdcContDriver::new(peripherals.adc1, &config, adc_1_channel_0)?;
+
+    adc.start()?;
+
+    // Default to just read 100 measurements per each read
+    let mut samples = [AdcMeasurement::default(); 100];
+    log::info!("ADC started.");
+
     // The `sensors` structure shall hold the sensor data (also used for drawing).
     let mut sensors = Sensors::new();
     let mut hud_update_request = true;
@@ -140,6 +154,21 @@ fn main() {
     loop {
         let render_start = Instant::now();
         sensors.timer = render_start;
+
+        // Update incoming data.
+        if let Ok(num_read) = adc.read(&mut samples, 10) {
+            //log::info!("Read {} measurements.", num_read);
+            if num_read > 0 {
+                let average: i32 = samples[0..num_read].iter()
+                    .map(|d| d.data() as i32)
+                    .sum::<i32>() / (num_read as i32);
+                let volume = samples[0..num_read].iter()
+                    .map(|d| (d.data() as i32 - average as i32).abs() as u16)
+                    .max().unwrap();
+                sensors.volume = volume;
+                //log::info!("Average: {}, Volume: {}", average, volume);
+            }
+        }
 
         // Bluetooth handling.
         while let Ok(m) = bt.data_rx.try_recv() {

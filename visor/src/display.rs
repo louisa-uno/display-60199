@@ -316,7 +316,7 @@ pub enum InternalAnimation {
 enum Background {
     Matrix(Vec<Pixel<Rgb888>>, Instant, AuraColor),
     PrideFlags,
-    SineWave(Instant),
+    SineWave(Instant, i32),
 }
 
 fn alive(px: Pixel<Rgb888>) -> bool {
@@ -424,9 +424,16 @@ fn sin_approx(x: i32, x_scale: i32, y_scale: i32) -> i32 {
     (sin(rescaled_x) * FixedI64::<U32>::from_num(y_scale)).to_num()
 }
 
-fn render_sine_wave(driver: &mut LedMatrix, base: AuraColor, start: Instant, when: Instant) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
+/// Convert a volume measurement to the amplitude of a sine wave.
+/// In our case: 50-200 are reasonable levels for background noise.
+/// 500-2000 for speaking.
+fn sound_amplitude(volume: u16) -> u16 {
+    min((volume.saturating_sub(200)) / 100 + 2, (DISPLAY_HEIGHT / 2) as u16)
+}
+
+fn render_sine_wave(driver: &mut LedMatrix, base: AuraColor, start: Instant, when: Instant, amplitude: i32) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
     for x in 0..DISPLAY_WIDTH {
-        let y = sin_approx(x * 200 - (when - start).as_millis() as i32, DISPLAY_WIDTH / 2 * 200, DISPLAY_HEIGHT/4) + DISPLAY_HEIGHT/2;
+        let y = sin_approx(x * 200 - (when - start).as_millis() as i32, DISPLAY_WIDTH / 2 * 200, amplitude) + DISPLAY_HEIGHT/2;
         let pt = Point::new(x, y);
         Pixel(pt, hsv_to_rgb(derive_color_from_aura(base, pt))).draw(driver)?;
     }
@@ -439,14 +446,22 @@ impl Background {
         Background::Matrix(vec![Pixel(Point::zero(), BLACK); 48], Instant::now(), base)
     }
     pub fn new_sine_wave() -> Self {
-        Background::SineWave(Instant::now())
+        Background::SineWave(Instant::now(), 2)
     }
 
-    pub fn render(&mut self, driver: &mut LedMatrix, when: Instant, base: AuraColor) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
+    pub fn render(&mut self, driver: &mut LedMatrix, sensors: &Sensors, base: AuraColor) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
         match self {
-            Background::Matrix(ref mut data, ref mut next_update, ref base) => render_matrix(driver, data, *base, next_update, when),
+            Background::Matrix(ref mut data, ref mut next_update, ref base) => render_matrix(driver, data, *base, next_update, sensors.timer),
             Background::PrideFlags => render_pride_flags(driver, base),
-            Background::SineWave(ref start) => render_sine_wave(driver, base, *start, when),
+            Background::SineWave(ref start, ref mut amplitude) => {
+                let goal_amplitude = sound_amplitude(sensors.volume) as i32;
+                if goal_amplitude > *amplitude {
+                    *amplitude += 1;
+                } else if goal_amplitude < *amplitude {
+                    *amplitude -= 1;
+                }
+                render_sine_wave(driver, base, *start, sensors.timer, *amplitude)
+            },
         }
     }
     fn set_base(&mut self, new_base: AuraColor) {
@@ -500,7 +515,7 @@ impl<'d> Display<'d> {
             current_display: CurrentDisplay::Expression(Expression::EyesOpen),
             colorizer: ColorizerSelection::Green,
             aura: AuraColor::Rainbow,
-            background: Background::new_matrix(AuraColor::Rainbow),
+            background: Background::new_sine_wave(),
         })
     }
 
@@ -604,7 +619,7 @@ impl<'d> Display<'d> {
 
     pub fn render(&mut self, sensors: &Sensors) -> Result<Option<Duration>, Ws2812Esp32RmtDriverError> {
         self.ws2812_driver.clear_with_black()?;
-        let bg_sleep = self.background.render(&mut self.ws2812_driver, sensors.timer, self.aura)?;
+        let bg_sleep = self.background.render(&mut self.ws2812_driver, sensors, self.aura)?;
         let fg_sleep = match &mut self.current_display {
             CurrentDisplay::Expression(expr) => {
                 display_expr(&mut self.ws2812_driver, *expr, self.colorizer)?;
