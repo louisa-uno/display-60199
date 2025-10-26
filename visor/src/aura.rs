@@ -35,6 +35,9 @@ impl AuraState {
                 colors.rainbow_fill_single_cycle(0);
                 AuraState::Rotating(colors, 0)
             },
+
+            AuraColor::TransBlue => AuraState::Static(TRANS_BLUE),
+            AuraColor::TransPink => AuraState::Static(TRANS_PINK),
         }
     }
 

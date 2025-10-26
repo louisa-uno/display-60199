@@ -314,6 +314,7 @@ pub enum InternalAnimation {
     BadApple,
     GeigerCounter,
     Spiral,
+    Bright,
 }
 
 #[derive(Clone, PartialEq)]
@@ -377,6 +378,9 @@ fn derive_color_from_aura(base: AuraColor, pos: Point) -> HSV {
             AuraColor::Black => hsv_colors::BLACK,
 
             AuraColor::Rainbow => HSV::new((offset as u8) << 4, 255, 255),
+
+            AuraColor::TransBlue => hsv_colors::TRANS_BLUE,
+            AuraColor::TransPink => hsv_colors::TRANS_PINK,
     }
 }
 
@@ -572,6 +576,7 @@ impl<'d> Display<'d> {
             Animation::Boot => InternalAnimation::Boot(BootState::Sort(self::sort::Sort::new_bubble(), Duration::ZERO)),
             Animation::GeigerCounter => InternalAnimation::GeigerCounter,
             Animation::Spiral => InternalAnimation::Spiral,
+            Animation::Bright => InternalAnimation::Bright,
         };
         self.current_display = CurrentDisplay::Animation(anim, Instant::now());
     }
@@ -714,6 +719,17 @@ fn display_anim<C : Colorizer<Color = Rgb888> + Clone>(
                 display_expr(driver, Expression::EyesOpen, color)?;
                 Ok((Some(CurrentDisplay::Expression(Expression::EyesOpen)), None))
             }
+        }
+        InternalAnimation::Bright => {
+            let period = Duration::from_millis(200);
+            let phase = since_start.as_millis() % period.as_millis();
+            let expression = if phase < (period.as_millis() / 2) {
+                Expression::Bright1
+            } else {
+                Expression::Bright2
+            };
+            display_expr(driver, expression, color)?;
+            Ok((None, Some(Duration::from_millis(50))))
         }
         InternalAnimation::ScrollText {
             line,
@@ -971,6 +987,16 @@ fn display_expr<C: Colorizer<Color = Rgb888> + Clone>(driver: &mut LedMatrix, ex
         }
         Expression::Neofox => {
             bicolored_image(BLACK, ORANGE, &crate::image::NEOFOX, Point::new(0, 0)).draw(driver)?;
+        }
+        Expression::Bright1 => {
+            // All leds should be on on both led panels
+            colorized_image(color.clone(), &crate::image::BRIGHT, Point::new(0, 0)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::BRIGHT, Point::new(16, 0)).draw(driver)?;
+        }
+        Expression::Bright2 => {
+            // All leds should be on on both led panels
+            colorized_image(color.clone(), &crate::image::BRIGHT, Point::new(0, -2)).draw(driver)?;
+            colorized_image(color.clone(), &crate::image::BRIGHT, Point::new(16, -2)).draw(driver)?;
         }
     }
     if matches!(expr, Expression::Blush) {

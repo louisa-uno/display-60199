@@ -33,6 +33,8 @@ pub enum Expression {
     Error,
     Dollcode44203,
     Carbo,
+    Bright1, // not used in android app directly
+    Bright2, // not used in android app directly
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, FromRepr, IntoStaticStr)]
@@ -48,6 +50,7 @@ pub enum Animation {
     Boot,
     GeigerCounter,
     Spiral,
+    Bright,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, FromRepr, IntoStaticStr)]
@@ -86,6 +89,9 @@ pub enum AuraColor {
 
     Black, // Completely dark
     Rainbow,
+
+    TransBlue,
+    TransPink,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, FromRepr, IntoStaticStr)]
