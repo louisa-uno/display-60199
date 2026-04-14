@@ -37,7 +37,7 @@ mpr121-hal = { git = "https://gitlab.com/999eagle/mpr121-hal.git", branch = "hal
 
 # 0.8.1 breaks the build with idf 5.2.2 apparently
 esp32-nimble = "=0.8.0"
-rand = "0.8.5"
+rand = "0.9.3"
 array2d = "0.3.2"
 smart-leds = "0.4.0"
 cichlid = "0.2.1"
